@@ -25,10 +25,23 @@ dotnet run --project BankWithdrawalAPI
 bash tests/smoke-test.sh http://localhost:5080
 ```
 
+See the setup guide for AWS (SNS/SQS) and Amazon RDS configuration.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/README.md](docs/README.md) | Approach, request flow, validation, design choices, AWS services, assumptions, testing, change log |
+| [docs/01-folder-structure-and-api.md](docs/01-folder-structure-and-api.md) | Folder and file guide, full API reference with examples |
+| [docs/02-setup-configuration-and-deployment.md](docs/02-setup-configuration-and-deployment.md) | Configuration, running locally, Amazon RDS and AWS CLI setup, troubleshooting |
+| [docs/BankWithdrawalAPI-Solution-Design.pdf](docs/BankWithdrawalAPI-Solution-Design.pdf) | Solution design document |
+| [docs/BankWithdrawalAPI-Solution-Architecture-Sanlam.pdf](docs/BankWithdrawalAPI-Solution-Architecture-Sanlam.pdf) | Solution architecture document |
+
 ## Layout
 
 ```
 BankWithdrawalAPI/   Web API: Controllers, Domain, Persistence, Events (outbox + SNS), Options
 db/                  SQL schema (V1) and local seed scripts
 tests/               smoke-test.sh (end-to-end checks)
+docs/                Documentation and design/architecture PDFs
 ```

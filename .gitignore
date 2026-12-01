@@ -20,8 +20,9 @@ appsettings.*.local.json
 .env*
 secrets.json
 
-# Documentation (kept local only)
-docs/
+# Docs render-check output (generated, large)
+docs/site/check/
+docs/site/check-branded/
 
 # OS
 Thumbs.db

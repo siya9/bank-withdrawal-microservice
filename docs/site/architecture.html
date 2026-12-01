@@ -1,0 +1,680 @@
+<title>Bank Withdrawal API · Solution Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,500..800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: a contents rail on the left, one reading column; figures and tables use the full column width */
+:root {
+  --paper: #F2F5F6;
+  --surface: #FFFFFF;
+  --ink: #12202A;
+  --muted: #566772;
+  --line: #D2DBE0;
+  --line-strong: #A9B7C0;
+  --core: #0A6863;      /* Dataverse, tables, plugins */
+  --core-bg: #E0F0EE;
+  --flow: #4A43AE;      /* Power Automate, automatic steps */
+  --flow-bg: #ECEAFA;
+  --ext: #A2560F;       /* external services */
+  --ext-bg: #FBEEE0;
+  --people: #3C5365;    /* users and customers */
+  --people-bg: #E6ECF1;
+  --sec: #9E3346;       /* security, refusals */
+  --sec-bg: #F8E5E8;
+  --ok: #1D7540;
+  --ok-bg: #E2F2E8;
+  --warn: #9A6200;
+  --warn-bg: #FBF0D9;
+  --display: "Archivo", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0E151A; --surface: #151F27; --ink: #E3EAEE; --muted: #93A3AE; --line: #283641; --line-strong: #435662;
+    --core: #46BDB2; --core-bg: #12302F; --flow: #A49CF5; --flow-bg: #24224A; --ext: #E7A25C; --ext-bg: #3A2814;
+    --people: #A9BED0; --people-bg: #1F2C38; --sec: #EB8496; --sec-bg: #3D1C24; --ok: #63C98A; --ok-bg: #15301F;
+    --warn: #E5B550; --warn-bg: #362A10; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0E151A; --surface: #151F27; --ink: #E3EAEE; --muted: #93A3AE; --line: #283641; --line-strong: #435662;
+  --core: #46BDB2; --core-bg: #12302F; --flow: #A49CF5; --flow-bg: #24224A; --ext: #E7A25C; --ext-bg: #3A2814;
+  --people: #A9BED0; --people-bg: #1F2C38; --sec: #EB8496; --sec-bg: #3D1C24; --ok: #63C98A; --ok-bg: #15301F;
+  --warn: #E5B550; --warn-bg: #362A10; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { background: var(--paper); color: var(--ink); font: 15.5px/1.6 var(--body); }
+a { color: var(--core); text-underline-offset: 2px; }
+a:focus-visible { outline: 2px solid var(--core); outline-offset: 2px; border-radius: 2px; }
+code, .mono { font-family: var(--mono); font-size: 0.86em; }
+code { background: var(--core-bg); color: var(--ink); padding: 0.05em 0.35em; border-radius: 3px; }
+
+.shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 48px; max-width: 1280px; margin: 0 auto; padding-inline: 32px; padding-block: 40px 96px; }
+.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 24px); align-self: start; font-size: 13px; max-height: calc(100vh - 48px); overflow-y: auto; }
+.toc .doc-kind { font: 600 11px/1.3 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.toc a { display: grid; grid-template-columns: 26px 1fr; padding: 4px 8px; border-radius: 4px; color: var(--ink); text-decoration: none; }
+.toc a span { font-family: var(--mono); color: var(--muted); font-size: 11.5px; padding-top: 1px; }
+.toc a:hover { background: var(--surface); }
+.toc .companion { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); }
+.toc .companion a { display: block; padding: 0; margin-top: 4px; color: var(--core); font-weight: 500; }
+
+main { min-width: 0; max-width: 980px; }
+.prose { max-width: 70ch; }
+
+/* Title block, laid out like an engineering drawing's title block */
+.title-block { border: 1.5px solid var(--ink); background: var(--surface); margin-bottom: 40px; }
+.title-block .top { padding: 28px 28px 22px; border-bottom: 1.5px solid var(--ink); display: grid; gap: 6px; }
+.eyebrow { font: 600 11.5px/1.3 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--core); }
+h1 { font: 800 clamp(30px, 4.6vw, 46px)/1.05 var(--display); letter-spacing: -0.015em; margin: 0; text-wrap: balance; font-stretch: 92%; }
+.title-block .lede { margin: 6px 0 0; color: var(--muted); max-width: 68ch; font-size: 16px; }
+.meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 0; }
+.meta div { padding: 10px 16px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); min-width: 0; }
+.meta dt { font: 600 10.5px/1.3 var(--mono); letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+.meta dd { margin: 3px 0 0; font-size: 13.5px; font-weight: 500; overflow-wrap: anywhere; }
+.status { display: inline-flex; align-items: center; gap: 6px; }
+.status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+
+section { padding-top: 36px; margin-top: 36px; border-top: 1px solid var(--line); scroll-margin-top: 16px; }
+section:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+h2 { font: 700 27px/1.15 var(--display); letter-spacing: -0.01em; margin: 0 0 14px; display: flex; gap: 14px; align-items: baseline; text-wrap: balance; font-stretch: 95%; }
+h2 .num { font: 500 14px/1 var(--mono); color: var(--core); letter-spacing: 0; flex: none; }
+h2 .ref { margin-left: auto; font: 500 10.5px/1 var(--mono); color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+h3 { font: 700 18px/1.25 var(--display); margin: 28px 0 8px; text-wrap: balance; }
+p { margin: 0 0 12px; }
+ul.plain, ol.plain { margin: 0 0 14px; padding-left: 20px; }
+ul.plain li, ol.plain li { margin-bottom: 6px; }
+
+/* Figures */
+figure { margin: 22px 0 26px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+figure .canvas { overflow-x: auto; padding: 18px 18px 8px; }
+figure svg { display: block; width: 100%; height: auto; min-width: 760px; color: var(--muted); font-family: var(--body); }
+figcaption { padding: 10px 18px 14px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--muted); display: grid; gap: 8px; }
+figcaption b { color: var(--ink); font-weight: 600; }
+.fig-id { font: 600 11px/1 var(--mono); color: var(--core); letter-spacing: 0.06em; text-transform: uppercase; margin-right: 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 10px; border-radius: 2px; border: 1.5px solid; display: inline-block; }
+.lg-people { background: var(--people-bg); border-color: var(--people) !important; }
+.lg-core { background: var(--core-bg); border-color: var(--core) !important; }
+.lg-flow { background: var(--flow-bg); border-color: var(--flow) !important; }
+.lg-ext { background: var(--ext-bg); border-color: var(--ext) !important; }
+.lg-sec { background: var(--sec-bg); border-color: var(--sec) !important; }
+.lg-plain { background: var(--surface); border-color: var(--line-strong) !important; }
+
+/* SVG vocabulary: styled from the page tokens so both themes work */
+.n-people { fill: var(--people-bg); stroke: var(--people); stroke-width: 1.5; }
+.n-core { fill: var(--core-bg); stroke: var(--core); stroke-width: 1.5; }
+.n-core-strong { fill: var(--core); stroke: var(--core); stroke-width: 1.5; }
+.n-flow { fill: var(--flow-bg); stroke: var(--flow); stroke-width: 1.5; }
+.n-ext { fill: var(--ext-bg); stroke: var(--ext); stroke-width: 1.5; }
+.n-sec { fill: var(--sec-bg); stroke: var(--sec); stroke-width: 1.5; }
+.n-ok { fill: var(--ok-bg); stroke: var(--ok); stroke-width: 1.5; }
+.n-plain { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.2; }
+.n-dash { stroke-dasharray: 5 4; }
+.boundary { fill: none; stroke: var(--line-strong); stroke-width: 1.2; stroke-dasharray: 6 5; }
+.frame { fill: var(--paper); fill-opacity: 0.55; stroke: var(--line-strong); stroke-width: 1; }
+.t { fill: var(--ink); font-size: 13px; font-weight: 600; }
+.t-inv { fill: var(--surface); font-size: 13px; font-weight: 600; }
+.t-big { fill: var(--ink); font: 700 17px var(--display); }
+.s { fill: var(--muted); font-size: 11px; }
+.s-inv { fill: var(--surface); font-size: 11px; opacity: 0.9; }
+.e { fill: var(--muted); font-size: 11px; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.e-strong { fill: var(--ink); font-size: 11px; font-weight: 500; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.e-sec { fill: var(--sec); font-size: 11px; font-weight: 500; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.cap { fill: var(--muted); font: 600 10px var(--mono); letter-spacing: 0.08em; }
+.cap-core { fill: var(--core); font: 600 10px var(--mono); letter-spacing: 0.08em; }
+.cap-flow { fill: var(--flow); font: 600 10px var(--mono); letter-spacing: 0.08em; }
+.l { stroke: currentColor; stroke-width: 1.4; fill: none; }
+.l-async { stroke: currentColor; stroke-width: 1.4; fill: none; stroke-dasharray: 5 4; }
+.l-sec { stroke: var(--sec); stroke-width: 1.4; fill: none; stroke-dasharray: 5 4; }
+.l-life { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 4; }
+.num-dot { fill: var(--ink); }
+.num-txt { fill: var(--surface); font: 600 10px var(--mono); }
+/* Logical ERD: table boxes with key columns, crow's foot relationships coloured by delete behaviour */
+.erd-box { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.3; }
+.erd-head { fill: var(--paper); stroke: none; }
+.erd-people .erd-box { stroke: var(--people); } .erd-people .erd-head { fill: var(--people-bg); }
+.erd-core .erd-box { stroke: var(--core); } .erd-core .erd-head { fill: var(--core-bg); }
+.erd-flow .erd-box { stroke: var(--flow); } .erd-flow .erd-head { fill: var(--flow-bg); }
+.erd-strong .erd-box { stroke: var(--core); stroke-width: 2; } .erd-strong .erd-head { fill: var(--core); }
+.erd-t { fill: var(--ink); font-size: 12.5px; font-weight: 600; }
+.erd-strong .erd-t { fill: var(--surface); }
+.erd-k { fill: var(--muted); font: 600 9px var(--mono); letter-spacing: 0.04em; }
+.erd-c { fill: var(--ink); font: 10px var(--mono); }
+.erd-pk { font-weight: 600; text-decoration: underline; }
+.erd-sep { stroke: var(--line); stroke-width: 1; }
+.erd-l { fill: none; stroke-width: 1.5; }
+.erd-m { stroke-width: 1.5; }
+.erd-o { fill: var(--surface); stroke-width: 1.4; }
+.erd-cascade { stroke: var(--core); } .erd-restrict { stroke: var(--sec); } .erd-link { stroke: var(--muted); }
+.erd-l.erd-link { stroke-dasharray: 5 4; }
+.legend i.lg-line { height: 0; border-width: 2px 0 0 0; border-radius: 0; width: 18px; }
+.lg-cascade { border-color: var(--core) !important; } .lg-restrict { border-color: var(--sec) !important; } .lg-link { border-color: var(--muted) !important; border-top-style: dashed !important; }
+.act { fill: var(--core-bg); stroke: var(--core); stroke-width: 1; }
+.act-flow { fill: var(--flow-bg); stroke: var(--flow); stroke-width: 1; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; margin: 14px 0 22px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th { text-align: left; font: 600 10.5px/1.3 var(--mono); letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--line-strong); background: var(--paper); white-space: nowrap; }
+td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td.id { font: 600 12px var(--mono); color: var(--core); white-space: nowrap; }
+td.k { font-weight: 600; white-space: nowrap; }
+.nums { font-variant-numeric: tabular-nums; }
+
+/* Chips */
+.chip { display: inline-block; font: 500 11.5px/1.5 var(--mono); padding: 1px 7px; border-radius: 3px; border: 1px solid; white-space: nowrap; margin: 1px 2px 1px 0; }
+.c-core { color: var(--core); background: var(--core-bg); border-color: var(--core); }
+.c-flow { color: var(--flow); background: var(--flow-bg); border-color: var(--flow); }
+.c-ext { color: var(--ext); background: var(--ext-bg); border-color: var(--ext); }
+.c-sec { color: var(--sec); background: var(--sec-bg); border-color: var(--sec); }
+.c-people { color: var(--people); background: var(--people-bg); border-color: var(--people); }
+.c-ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok); }
+.c-warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+.c-plain { color: var(--muted); background: var(--paper); border-color: var(--line-strong); }
+
+.callout { border-left: 3px solid var(--core); background: var(--surface); padding: 12px 16px; margin: 16px 0; font-size: 14.5px; }
+.callout b { font-weight: 600; }
+
+@media (max-width: 1000px) {
+  .shell { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-inline: 16px; padding-block: 20px 64px; }
+  .toc { position: static; max-height: none; border: 1px solid var(--line); border-radius: 6px; padding: 14px; background: var(--surface); }
+  .toc ol { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+  .title-block .top { padding: 20px 18px 18px; }
+}
+@media print {
+  @page { size: A4; margin: 12mm 10mm; }
+  html:root:not([data-theme="print-light"]) {
+  --paper: #F2F5F6;
+  --surface: #FFFFFF;
+  --ink: #12202A;
+  --muted: #566772;
+  --line: #D2DBE0;
+  --line-strong: #A9B7C0;
+  --core: #0A6863;      /* Dataverse, tables, plugins */
+  --core-bg: #E0F0EE;
+  --flow: #4A43AE;      /* Power Automate, automatic steps */
+  --flow-bg: #ECEAFA;
+  --ext: #A2560F;       /* external services */
+  --ext-bg: #FBEEE0;
+  --people: #3C5365;    /* users and customers */
+  --people-bg: #E6ECF1;
+  --sec: #9E3346;       /* security, refusals */
+  --sec-bg: #F8E5E8;
+  --ok: #1D7540;
+  --ok-bg: #E2F2E8;
+  --warn: #9A6200;
+  --warn-bg: #FBF0D9;
+   color-scheme: light; }
+  body { background: #fff; font-size: 10.5pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .shell { display: block; padding: 0; max-width: none; }
+  .toc { display: none; }
+  main { max-width: none; }
+  figure, .table-wrap, .adr, .principle, tr { break-inside: avoid; }
+  section { break-before: auto; }
+  h2, h3 { break-after: avoid; }
+  figure svg { min-width: 0; }
+  html { zoom: 0.8; }
+  .table-wrap, figure .canvas { overflow: visible; }
+  .chip { white-space: normal; overflow-wrap: break-word; }
+  th { white-space: normal; }
+  .meta { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .glance { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
+  .principles { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+}
+
+.glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); margin: 18px 0 8px; }
+.glance div { padding: 14px 16px; border-right: 1px solid var(--line); min-width: 0; }
+.glance div:last-child { border-right: 0; }
+.glance b { display: block; font: 700 28px/1 var(--display); font-variant-numeric: tabular-nums; }
+.glance span { display: block; margin-top: 6px; font-size: 12.5px; color: var(--muted); line-height: 1.35; }
+.principles { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin: 16px 0; }
+.principle { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; display: grid; grid-template-columns: 40px 1fr; gap: 0 10px; }
+.principle .pid { font: 600 12px/1.6 var(--mono); color: var(--core); grid-row: span 2; }
+.principle b { font: 700 15.5px/1.3 var(--display); }
+.principle p { margin: 4px 0 0; font-size: 13.5px; color: var(--muted); }
+.pipeline td { font-size: 13px; }
+.pipeline .step { display: block; margin-bottom: 6px; }
+.pipeline .step small { display: block; color: var(--muted); font: 400 11px/1.4 var(--mono); margin-top: 2px; overflow-wrap: anywhere; }
+.pipeline .empty { color: var(--line-strong); }
+.adrs { display: grid; gap: 12px; margin-top: 14px; }
+.adr { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px; display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 4px 14px; }
+.adr .aid { font: 600 12.5px/1.5 var(--mono); color: var(--core); }
+.adr h3 { margin: 0; font-size: 16.5px; }
+.adr dl { grid-column: 2; display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 12px; margin: 6px 0 0; font-size: 13.5px; }
+.adr dt { font: 600 10.5px/1.9 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.adr dd { margin: 0; }
+@media (max-width: 640px) { .adr { grid-template-columns: minmax(0, 1fr); } .adr dl { grid-column: 1; grid-template-columns: minmax(0, 1fr); } }
+</style>
+
+<div class="shell">
+<nav class="toc" aria-label="Contents">
+  <div class="doc-kind">BWA-SAD-01 · Architecture</div>
+  <ol>
+    <li><a href="#context"><span>1</span>Context and scope</a></li>
+    <li><a href="#strategy"><span>2</span>Principles</a></li>
+    <li><a href="#blocks"><span>3</span>Building blocks</a></li>
+    <li><a href="#pipeline"><span>4</span>Request pipeline</a></li>
+    <li><a href="#runtime"><span>5</span>Runtime views</a></li>
+    <li><a href="#deployment"><span>6</span>Environments</a></li>
+    <li><a href="#crosscutting"><span>7</span>Security and integration</a></li>
+    <li><a href="#decisions"><span>8</span>Decisions</a></li>
+    <li><a href="#quality"><span>9</span>Quality scenarios</a></li>
+    <li><a href="#risks"><span>10</span>Risks and debt</a></li>
+  </ol>
+  <div class="companion">Companion document <a href="https://claude.ai/artifact/RCnRc9J4ivwGsYgFqpfop6">Bank Withdrawal API · Solution Design →</a></div>
+</nav>
+
+<main>
+<header class="title-block">
+  <div class="top">
+    
+    <div class="eyebrow">Retail banking · .NET 10 on AWS</div>
+    <h1>Solution Architecture</h1>
+    <p class="lede">How the Bank Withdrawal API is built: what runs where, which component makes each decision, how a withdrawal moves from an HTTP request to a committed debit and an event in SQS, and how it reaches production. Business rules, data and test scenarios are in the companion Solution Design.</p>
+  </div>
+  <dl class="meta">
+    <div><dt>Document</dt><dd class="mono">BWA-SAD-01</dd></div>
+    <div><dt>Version</dt><dd>1.0 · 29 Nov 2026</dd></div>
+    <div><dt>Status</dt><dd class="status">Built · tested on local SQL Server and Amazon RDS</dd></div>
+    <div><dt>Author</dt><dd>Siya</dd></div>
+    <div><dt>Solution</dt><dd class="mono">BankWithdrawalAPI</dd></div>
+    <div><dt>Structure</dt><dd>arc42 sections, C4 diagrams</dd></div>
+  </dl>
+</header>
+
+<div class="glance" aria-label="The system at a glance">
+  <div><b>2</b><span>API endpoints, plus <code>/health</code></span></div>
+  <div><b>3</b><span>database tables (1 existing, 2 new)</span></div>
+  <div><b>4</b><span>business rules, checked under a row lock</span></div>
+  <div><b>1</b><span>background worker (outbox relay)</span></div>
+  <div><b>3</b><span>AWS services: RDS, SNS, SQS</span></div>
+  <div><b>18</b><span>smoke-test checks, all passing</span></div>
+</div>
+
+<section id="context">
+  <h2><span class="num">1</span>Context and scope<span class="ref">arc42 §3 · C4 level 1</span></h2>
+  <p class="prose">Client channels call one HTTP endpoint to withdraw money from an account. The API debits the account only when every rule passes, records every attempt, and announces each completed withdrawal on an Amazon SNS topic, which copies it to one SQS queue per consumer. The <code>accounts</code> table already exists and belongs to the core banking system; this service adds a status column and two tables of its own.</p>
+  <figure>
+    <div class="canvas">
+      <svg viewBox="0 0 960 400" role="img" aria-label="Client channels call the Bank Withdrawal API over HTTPS; the API publishes completed withdrawals to Amazon SNS, which fans them out to SQS consumers, and reads accounts owned by core banking.">
+        <defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+        <rect class="boundary" x="10" y="60" width="200" height="220" rx="8"/>
+        <text class="cap" x="24" y="82">API CLIENTS (EXAMPLES)</text>
+        <rect class="n-people" x="25" y="96" width="170" height="44" rx="5"/><text class="t" x="110" y="123" text-anchor="middle">Mobile and web banking</text>
+        <rect class="n-people" x="25" y="150" width="170" height="44" rx="5"/><text class="t" x="110" y="177" text-anchor="middle">ATM network</text>
+        <rect class="n-people" x="25" y="204" width="170" height="44" rx="5"/><text class="t" x="110" y="231" text-anchor="middle">Teller and back office</text>
+        <rect class="n-core-strong" x="300" y="100" width="330" height="170" rx="8"/>
+        <text class="cap" x="322" y="126" style="fill: var(--surface)">SOFTWARE SYSTEM</text>
+        <text x="322" y="160" style="fill: var(--surface); font: 700 22px var(--display)">Bank Withdrawal API</text>
+        <text class="s-inv" x="322" y="186">.NET 10 Web API · Dapper · SQL Server</text>
+        <text class="s-inv" x="322" y="204">debits, audit trail, transactional outbox</text>
+        <line class="l" x1="210" y1="170" x2="298" y2="170" marker-end="url(#a1)"/>
+        <text class="e-strong" x="254" y="161" text-anchor="middle">HTTPS</text>
+        <rect class="n-ext" x="745" y="80" width="200" height="52" rx="5"/><text class="t" x="845" y="102" text-anchor="middle">Amazon SNS</text><text class="s" x="845" y="119" text-anchor="middle">topic withdrawal-events</text>
+        <line class="l-async" x1="630" y1="106" x2="743" y2="106" marker-end="url(#a1)"/><text class="e" x="686" y="98" text-anchor="middle">publishes</text>
+        <rect class="n-ext n-dash" x="745" y="190" width="200" height="52" rx="5"/><text class="t" x="845" y="212" text-anchor="middle">Event consumers</text><text class="s" x="845" y="229" text-anchor="middle">one SQS queue each</text>
+        <line class="l-async" x1="845" y1="132" x2="845" y2="188" marker-end="url(#a1)"/><text class="e" x="855" y="164">fans out</text>
+        <rect class="n-ext" x="745" y="300" width="200" height="52" rx="5"/><text class="t" x="845" y="322" text-anchor="middle">Monitoring</text><text class="s" x="845" y="339" text-anchor="middle">OTLP collector · CloudWatch</text>
+        <path class="l-async" d="M630,240 H690 V326 H743" marker-end="url(#a1)"/><text class="e" x="698" y="290">metrics</text>
+        <rect class="n-ext n-dash" x="375" y="330" width="180" height="52" rx="5"/><text class="t" x="465" y="352" text-anchor="middle">Core banking</text><text class="s" x="465" y="369" text-anchor="middle">owns the accounts table</text>
+        <line class="l" x1="465" y1="330" x2="465" y2="272" marker-end="url(#a1)"/><text class="e" x="475" y="306">accounts</text>
+      </svg>
+    </div>
+    <figcaption>
+      <div><span class="fig-id">Fig 1</span><b>System context.</b> The API is the only writer of withdrawals; everything downstream learns about them from events, never by calling the API or reading its tables.</div>
+      <div class="legend"><span><i class="lg-people"></i>Callers</span><span><i class="lg-core"></i>The system</span><span><i class="lg-ext"></i>External system</span><span>– – – asynchronous, or dashed box: outside this build</span></div>
+    </figcaption>
+  </figure>
+  <div class="table-wrap"><table>
+    <thead><tr><th>In scope</th><th>Out of scope, and where it would go</th></tr></thead>
+    <tbody>
+      <tr><td>Debit an account when the balance covers the amount (the original rule)</td><td>Authentication and account ownership: an API gateway or identity provider in front of the API (excluded by the brief)</td></tr>
+      <tr><td>Account status, per-transaction and daily limits</td><td>Overdraft facilities, holds and available-vs-ledger balance: new rules in <code>WithdrawalPolicy</code> and new columns</td></tr>
+      <tr><td>Idempotent requests, audit record of every attempt, lookup by id</td><td>Reversals: a compensating credit linked to the withdrawal id, in a separate endpoint</td></tr>
+      <tr><td>Reliable <code>bank.withdrawal.completed</code> events to SNS</td><td>The consumers themselves (notifications, fraud, ledger): each owns its SQS queue</td></tr>
+      <tr><td>Running against local SQL Server and Amazon RDS for SQL Server</td><td>Container hosting (ECS) and CI/CD: a Dockerfile and pipeline added back when a hosting target is chosen</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="strategy">
+  <h2><span class="num">2</span>Architecture principles<span class="ref">arc42 §4</span></h2>
+  <p class="prose">Six rules shape every component. Later sections point back to them.</p>
+  <div class="principles">
+    <div class="principle"><span class="pid">P1</span><b>Money moves in one transaction</b><p>The debit, the audit row and the outbox event commit together or not at all. There is no state in which money moved without a record or an event.</p></div>
+    <div class="principle"><span class="pid">P2</span><b>The database is the last line of defence</b><p>A row lock serialises withdrawals on one account, and <code>CHECK (balance &gt;= 0)</code> and a unique idempotency key refuse what the code might miss.</p></div>
+    <div class="principle"><span class="pid">P3</span><b>Nobody waits on SNS</b><p>The request never calls AWS. Events leave through the outbox after commit, so an SNS outage delays events but never fails or slows a withdrawal.</p></div>
+    <div class="principle"><span class="pid">P4</span><b>A retry is never a second debit</b><p>Every request carries an <code>Idempotency-Key</code>. The same key and body return the stored result; the same key with a different body is refused.</p></div>
+    <div class="principle"><span class="pid">P5</span><b>Every attempt is written once</b><p>Completed and rejected attempts are stored with their reason and never updated, so "what happened to this withdrawal?" always has an answer.</p></div>
+    <div class="principle"><span class="pid">P6</span><b>Rules are pure, configuration fails fast</b><p><code>WithdrawalPolicy</code> has no I/O, so each rule is testable with plain values. Options are validated at startup, so a bad limit or missing topic stops the app instead of failing a customer.</p></div>
+  </div>
+</section>
+
+<section id="blocks">
+  <h2><span class="num">3</span>Building blocks<span class="ref">arc42 §5 · C4 level 2</span></h2>
+  <p class="prose">One .NET process holds the HTTP layer, the withdrawal workflow and the background relay. They share the database and never call each other across the transaction boundary: the relay only sees events the workflow has committed.</p>
+  <figure>
+    <div class="canvas">
+      <svg viewBox="0 0 960 470" role="img" aria-label="Inside one .NET process the controller calls WithdrawalService, which uses Dapper repositories in one transaction against SQL Server; the OutboxRelay background service reads the outbox and publishes through SnsEventPublisher to Amazon SNS and on to SQS.">
+        <defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+        <rect class="n-people" x="10" y="200" width="120" height="50" rx="5"/><text class="t" x="70" y="222" text-anchor="middle">API client</text><text class="s" x="70" y="238" text-anchor="middle">JSON over HTTPS</text>
+        <rect class="boundary" x="160" y="20" width="470" height="330" rx="8"/>
+        <text class="cap" x="176" y="42">BANKWITHDRAWALAPI · ONE .NET 10 PROCESS</text>
+        <rect class="n-core" x="180" y="60" width="200" height="56" rx="5"/><text class="t" x="194" y="84">BankController</text><text class="s" x="194" y="102">routes · validation · status codes</text>
+        <rect class="n-core-strong" x="180" y="160" width="200" height="66" rx="5"/><text class="t-inv" x="194" y="184">WithdrawalService</text><text class="s-inv" x="194" y="202">one transaction per request</text><text class="s-inv" x="194" y="217">WithdrawalPolicy: pure rules</text>
+        <rect class="n-core" x="180" y="270" width="200" height="56" rx="5"/><text class="t" x="194" y="294">Repositories (Dapper)</text><text class="s" x="194" y="312">Account · Withdrawal · Outbox</text>
+        <rect class="n-flow" x="420" y="60" width="190" height="56" rx="5"/><text class="t" x="434" y="84">SnsEventPublisher</text><text class="s" x="434" y="102">IEventPublisher</text>
+        <rect class="n-flow" x="420" y="160" width="190" height="66" rx="5"/><text class="t" x="434" y="184">OutboxRelay</text><text class="s" x="434" y="202">BackgroundService</text><text class="s" x="434" y="217">poll 1 s · backoff ≤ 5 min</text>
+        <rect class="n-plain" x="420" y="270" width="190" height="56" rx="5"/><text class="t" x="434" y="294">Options + secrets</text><text class="s" x="434" y="312">validated at startup</text>
+        <rect class="n-core" x="180" y="388" width="200" height="64" rx="5"/><text class="t" x="194" y="412">SQL Server / Amazon RDS</text><text class="s" x="194" y="430">accounts · withdrawals · outbox</text><text class="s" x="194" y="444">database Bank</text>
+        <rect class="n-ext" x="700" y="60" width="160" height="56" rx="5"/><text class="t" x="714" y="84">Amazon SNS</text><text class="s" x="714" y="102">withdrawal-events</text>
+        <rect class="n-ext n-dash" x="700" y="160" width="160" height="56" rx="5"/><text class="t" x="714" y="184">SQS queues</text><text class="s" x="714" y="202">one per consumer</text>
+        <rect class="n-ext" x="700" y="270" width="160" height="56" rx="5"/><text class="t" x="714" y="294">OTLP collector</text><text class="s" x="714" y="312">CloudWatch · X-Ray</text>
+        <path class="l" d="M130,215 H150 V88 H178" marker-end="url(#a2)"/><text class="e-strong" x="150" y="150" text-anchor="middle">HTTP</text>
+        <line class="l" x1="280" y1="116" x2="280" y2="158" marker-end="url(#a2)"/><text class="e" x="290" y="141">WithdrawCommand</text>
+        <line class="l" x1="280" y1="226" x2="280" y2="268" marker-end="url(#a2)"/><text class="e" x="272" y="251" text-anchor="end">same tx</text>
+        <line class="l" x1="280" y1="326" x2="280" y2="386" marker-end="url(#a2)"/><text class="e" x="290" y="360">SQL over TLS</text>
+        <path class="l" d="M420,205 H400 V298 H382" marker-end="url(#a2)"/><text class="e" x="404" y="252" text-anchor="middle">claims</text>
+        <line class="l" x1="515" y1="160" x2="515" y2="118" marker-end="url(#a2)"/><text class="e" x="523" y="143">publish</text>
+        <line class="l-async" x1="610" y1="88" x2="698" y2="88" marker-end="url(#a2)"/><text class="e" x="654" y="80" text-anchor="middle">Publish API</text>
+        <line class="l-async" x1="780" y1="116" x2="780" y2="158" marker-end="url(#a2)"/><text class="e" x="788" y="141">fan-out</text>
+        <line class="l" x1="515" y1="270" x2="515" y2="228" marker-end="url(#a2)"/><text class="e" x="523" y="252">options</text>
+        <path class="l-async" d="M610,215 H650 V298 H698" marker-end="url(#a2)"/><text class="e" x="656" y="262">metrics</text>
+      </svg>
+    </div>
+    <figcaption>
+      <div><span class="fig-id">Fig 2</span><b>Containers and components.</b> The workflow writes the outbox inside its transaction; the relay is the only component that talks to AWS, and only about rows that are already committed (P1, P3).</div>
+      <div class="legend"><span><i class="lg-core"></i>Withdrawal path and data</span><span><i class="lg-flow"></i>Background, after commit</span><span><i class="lg-ext"></i>AWS service</span><span><i class="lg-plain"></i>Configuration</span></div>
+    </figcaption>
+  </figure>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Container / component</th><th>Responsibility</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td class="k">BankController</td><td>Routes <code>POST /api/bank/withdraw</code> and <code>GET /api/bank/withdrawals/{id}</code>; binds and validates input; maps results to 200, 201 and 422</td><td>ASP.NET Core MVC, <code>[ApiController]</code></td></tr>
+      <tr><td class="k">DomainExceptionHandler</td><td>Maps unknown account to 404, idempotency conflict to 409, bad requests to 400, all as ProblemDetails</td><td><code>IExceptionHandler</code>, RFC 9457</td></tr>
+      <tr><td class="k">WithdrawalService</td><td>The workflow: replay check, row lock, daily total, policy, debit, audit row, outbox row, commit</td><td>C#, one <code>DbTransaction</code></td></tr>
+      <tr><td class="k">WithdrawalPolicy</td><td>Four business rules in a fixed order; returns the first rejection reason</td><td>Pure static function</td></tr>
+      <tr><td class="k">Repositories</td><td>Ten hand-written SQL statements: lock, debit with <code>OUTPUT</code>, inserts, lookups, outbox claim with <code>READPAST</code></td><td>Dapper 2.1 on Microsoft.Data.SqlClient</td></tr>
+      <tr><td class="k">OutboxRelay</td><td>Polls the outbox, publishes, marks rows sent or failed, backs off exponentially with jitter</td><td><code>BackgroundService</code>, <code>TimeProvider</code></td></tr>
+      <tr><td class="k">SnsEventPublisher</td><td>Sends the event JSON with an <code>eventType</code> attribute; FIFO group and de-duplication ids when configured</td><td>AWS SDK for .NET v4</td></tr>
+      <tr><td class="k">Database <code>Bank</code></td><td>Accounts, the audit trail and idempotency store (<code>withdrawals</code>), and pending events (<code>outbox</code>)</td><td>SQL Server 2019+; Amazon RDS for SQL Server</td></tr>
+      <tr><td class="k">Observability</td><td>Request metrics and traces, plus four business counters on meter <code>Bank.Withdrawals</code></td><td>OpenTelemetry, OTLP exporter</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="pipeline">
+  <h2><span class="num">4</span>Request pipeline map<span class="ref">arc42 §5 · level 3</span></h2>
+  <p class="prose">Each row is an entry point; each column is a stage. Steps before the handler can refuse a request without touching the database. Steps inside the transaction see a locked account and either all commit or all roll back. Steps after commit run in the background and can never undo a withdrawal. Read from <code>Program.cs</code>, <code>BankController</code>, <code>WithdrawalService</code> and <code>OutboxRelay</code>.</p>
+  <div class="table-wrap pipeline"><table>
+    <thead><tr><th>Entry point</th><th>Before the handler · sync</th><th>Inside one transaction</th><th>After commit · async</th></tr></thead>
+    <tbody>
+      <tr><td class="k">POST /api/bank/withdraw</td>
+        <td><span class="step"><span class="chip c-sec">ApiController</span><small>JSON body, accountId ≥ 1, amount &gt; 0 with ≤ 2 decimals, Idempotency-Key 8–64 chars → 400</small></span><span class="step"><span class="chip c-sec">DomainExceptionHandler</span><small>wraps the call: not found → 404, conflict → 409</small></span></td>
+        <td><span class="step"><span class="chip c-core">FindByIdempotencyKey</span><small>seen: same body → 200 replay, different → 409</small></span><span class="step"><span class="chip c-core">GetForUpdate</span><small>SELECT … WITH (UPDLOCK, ROWLOCK) · none → 404</small></span><span class="step"><span class="chip c-core">SumCompletedSince</span><small>completed today, from 00:00 Africa/Johannesburg</small></span><span class="step"><span class="chip c-core">WithdrawalPolicy</span><small>status → per-transaction → daily → funds · fail → audit row, 422</small></span><span class="step"><span class="chip c-core">Debit · Insert · Append</span><small>UPDATE … OUTPUT inserted.balance; withdrawals row; outbox row; COMMIT → 201</small></span></td>
+        <td><span class="step"><span class="chip c-flow">OutboxRelay</span><small>publishes the event ≈ 1–2 s later (measured 1.8–2.3 s)</small></span><span class="step"><span class="chip c-flow">WithdrawalMetrics</span><small>bank.withdrawals{outcome}, bank.withdrawals.replayed</small></span></td></tr>
+      <tr><td class="k">GET /api/bank/withdrawals/{id}</td>
+        <td><span class="step"><span class="chip c-sec">Route constraint</span><small>{id:guid}; anything else → 404</small></span></td>
+        <td><span class="step"><span class="chip c-core">FindById</span><small>single read, no transaction · none → 404</small></span></td>
+        <td class="empty">–</td></tr>
+      <tr><td class="k">OutboxRelay loop</td>
+        <td><span class="step"><span class="chip c-flow">Delay</span><small>PollInterval 1 s; after failures 2ⁿ × 1 s with jitter, max 5 min</small></span></td>
+        <td><span class="step"><span class="chip c-flow">LockNextBatch</span><small>TOP 50 … WITH (UPDLOCK, READPAST, ROWLOCK) WHERE published_at IS NULL</small></span><span class="step"><span class="chip c-flow">Publish → Mark</span><small>published_at set, or attempts + 1 and last_error; first failure stops the batch</small></span></td>
+        <td><span class="step"><span class="chip c-flow">bank.outbox.*</span><small>published / publish_failures counters; warning log with next delay</small></span></td></tr>
+      <tr><td class="k">Startup</td>
+        <td><span class="step"><span class="chip c-plain">ValidateOnStart</span><small>limits, topic ARN, outbox options; missing ConnectionStrings:Bank stops the app</small></span></td>
+        <td class="empty">–</td><td class="empty">–</td></tr>
+      <tr><td class="k">GET /health</td><td class="empty">–</td><td class="empty">– (does not check the database; see R5)</td><td class="empty">–</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="runtime">
+  <h2><span class="num">5</span>Runtime views<span class="ref">arc42 §6</span></h2>
+  <h3>5.1 Withdrawal request lifecycle</h3>
+  <figure>
+    <div class="canvas">
+      <svg viewBox="0 0 960 300" role="img" aria-label="A request is validated, checked under the account lock, committed, published and delivered; it can stop as invalid, as a replay or conflict, or as refused, and an unpublished event waits and retries.">
+        <defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+        <rect class="n-people" x="10" y="74" width="115" height="60" rx="6"/><text class="t" x="67" y="100" text-anchor="middle">Received</text><text class="s" x="67" y="118" text-anchor="middle">client</text>
+        <rect class="n-core" x="175" y="74" width="115" height="60" rx="6"/><text class="t" x="232" y="100" text-anchor="middle">Validated</text><text class="s" x="232" y="118" text-anchor="middle">controller</text>
+        <rect class="n-core" x="340" y="74" width="115" height="60" rx="6"/><text class="t" x="397" y="100" text-anchor="middle">Checked</text><text class="s" x="397" y="118" text-anchor="middle">under row lock</text>
+        <rect class="n-core-strong" x="505" y="74" width="115" height="60" rx="6"/><text class="t-inv" x="562" y="100" text-anchor="middle">Committed</text><text class="s-inv" x="562" y="118" text-anchor="middle">201 · debited</text>
+        <rect class="n-flow" x="670" y="74" width="115" height="60" rx="6"/><text class="t" x="727" y="100" text-anchor="middle">Published</text><text class="s" x="727" y="118" text-anchor="middle">outbox relay</text>
+        <rect class="n-ok" x="835" y="79" width="110" height="50" rx="25"/><text class="t" x="890" y="109" text-anchor="middle">Delivered</text>
+        <line class="l" x1="125" y1="104" x2="173" y2="104" marker-end="url(#a3)"/><text class="e" x="150" y="96" text-anchor="middle">valid</text>
+        <line class="l" x1="290" y1="104" x2="338" y2="104" marker-end="url(#a3)"/><text class="e" x="315" y="96" text-anchor="middle">new key</text>
+        <line class="l" x1="455" y1="104" x2="503" y2="104" marker-end="url(#a3)"/><text class="e" x="480" y="96" text-anchor="middle">passes</text>
+        <line class="l-async" x1="620" y1="104" x2="668" y2="104" marker-end="url(#a3)"/><text class="e" x="645" y="96" text-anchor="middle">≈1 s</text>
+        <line class="l-async" x1="785" y1="104" x2="833" y2="104" marker-end="url(#a3)"/><text class="e" x="810" y="96" text-anchor="middle">SQS</text>
+        <rect class="n-sec" x="175" y="226" width="115" height="52" rx="6"/><text class="t" x="232" y="248" text-anchor="middle">Invalid · 400</text><text class="s" x="232" y="265" text-anchor="middle">nothing stored</text>
+        <line class="l-sec" x1="232" y1="134" x2="232" y2="224" marker-end="url(#a3)"/><text class="e-sec" x="224" y="184" text-anchor="end">fails</text>
+        <rect class="n-plain" x="300" y="226" width="105" height="52" rx="6"/><text class="t" x="352" y="248" text-anchor="middle">Replay · 200</text><text class="s" x="352" y="265" text-anchor="middle">or 409 conflict</text>
+        <line class="l" x1="360" y1="134" x2="360" y2="224" marker-end="url(#a3)"/><text class="e" x="352" y="184" text-anchor="end">key seen</text>
+        <rect class="n-sec" x="415" y="226" width="120" height="52" rx="6"/><text class="t" x="475" y="248" text-anchor="middle">Refused</text><text class="s" x="475" y="265" text-anchor="middle">404, or 422 + audit</text>
+        <line class="l-sec" x1="440" y1="134" x2="440" y2="224" marker-end="url(#a3)"/><text class="e-sec" x="448" y="184">rule fails</text>
+        <rect class="n-sec" x="670" y="226" width="115" height="52" rx="6"/><text class="t" x="727" y="248" text-anchor="middle">Retry pending</text><text class="s" x="727" y="265" text-anchor="middle">backoff ≤ 5 min</text>
+        <line class="l-sec" x1="700" y1="134" x2="700" y2="224" marker-end="url(#a3)"/><text class="e-sec" x="692" y="184" text-anchor="end">SNS fails</text>
+        <line class="l" x1="755" y1="226" x2="755" y2="136" marker-end="url(#a3)"/><text class="e" x="763" y="184">recovers</text>
+      </svg>
+    </div>
+    <figcaption>
+      <div><span class="fig-id">Fig 3</span><b>Lifecycle.</b> Once a withdrawal is committed it cannot fail any more: the only later failure, SNS being unavailable, leaves the event waiting in the outbox until it can be sent.</div>
+      <div class="legend"><span><i class="lg-people"></i>Caller</span><span><i class="lg-core"></i>Synchronous stage</span><span><i class="lg-flow"></i>After commit</span><span><i class="lg-sec"></i>Refusal or failure</span></div>
+    </figcaption>
+  </figure>
+
+  <h3>5.2 A withdrawal, in one transaction</h3>
+  <figure>
+    <div class="canvas">
+      <svg viewBox="0 0 960 470" role="img" aria-label="The controller calls WithdrawalService, which in one transaction checks the key, locks the account, sums today's withdrawals, applies the policy, then debits and writes the audit and outbox rows and commits; the relay publishes to SNS after the commit.">
+        <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+        <rect class="frame" x="330" y="164" width="290" height="208" rx="4"/><text class="cap-core" x="342" y="181">ONE DATABASE TRANSACTION</text>
+        <rect class="n-people" x="20" y="14" width="120" height="42" rx="5"/><text class="t" x="80" y="40" text-anchor="middle">Client</text>
+        <rect class="n-core" x="160" y="14" width="130" height="42" rx="5"/><text class="t" x="225" y="40" text-anchor="middle">BankController</text>
+        <rect class="n-core-strong" x="310" y="14" width="150" height="42" rx="5"/><text class="t-inv" x="385" y="40" text-anchor="middle">WithdrawalService</text>
+        <rect class="n-core" x="490" y="14" width="140" height="42" rx="5"/><text class="t" x="560" y="40" text-anchor="middle">SQL Server</text>
+        <rect class="n-flow" x="660" y="14" width="130" height="42" rx="5"/><text class="t" x="725" y="40" text-anchor="middle">OutboxRelay</text>
+        <rect class="n-ext" x="820" y="14" width="120" height="42" rx="5"/><text class="t" x="880" y="40" text-anchor="middle">Amazon SNS</text>
+        <line class="l-life" x1="80" y1="56" x2="80" y2="460"/><line class="l-life" x1="225" y1="56" x2="225" y2="460"/><line class="l-life" x1="385" y1="56" x2="385" y2="460"/><line class="l-life" x1="560" y1="56" x2="560" y2="460"/><line class="l-life" x1="725" y1="56" x2="725" y2="460"/><line class="l-life" x1="880" y1="56" x2="880" y2="460"/>
+        <line class="l" x1="80" y1="92" x2="223" y2="92" marker-end="url(#a4)"/><text class="e-strong" x="152" y="84" text-anchor="middle">POST + Idempotency-Key</text>
+        <rect class="act" x="231" y="100" width="88" height="32" rx="3"/><text class="s" x="238" y="113" style="fill: var(--ink)">validate input</text><text class="s" x="238" y="126" style="fill: var(--ink)">else 400</text>
+        <line class="l" x1="225" y1="154" x2="383" y2="154" marker-end="url(#a4)"/><text class="e" x="300" y="148" text-anchor="middle">WithdrawCommand</text>
+        <line class="l" x1="385" y1="200" x2="558" y2="200" marker-end="url(#a4)"/><text class="e" x="472" y="194" text-anchor="middle">key seen? (replay / 409)</text>
+        <line class="l" x1="385" y1="222" x2="558" y2="222" marker-end="url(#a4)"/><text class="e" x="472" y="216" text-anchor="middle">SELECT … UPDLOCK</text>
+        <line class="l" x1="385" y1="244" x2="558" y2="244" marker-end="url(#a4)"/><text class="e" x="472" y="238" text-anchor="middle">SUM completed today</text>
+        <rect class="act" x="391" y="252" width="120" height="26" rx="3"/><text class="s" x="398" y="269" style="fill: var(--ink)">WithdrawalPolicy</text>
+        <line class="l-sec" x1="385" y1="296" x2="227" y2="296" marker-end="url(#a4)"/><text class="e-sec" x="306" y="290" text-anchor="middle">rejected: audit row · 422</text>
+        <line class="l" x1="385" y1="322" x2="558" y2="322" marker-end="url(#a4)"/><text class="e" x="472" y="316" text-anchor="middle">debit · audit · outbox</text>
+        <line class="l" x1="385" y1="350" x2="558" y2="350" marker-end="url(#a4)"/><text class="e-strong" x="472" y="344" text-anchor="middle">COMMIT</text>
+        <line class="l" x1="385" y1="390" x2="227" y2="390" marker-end="url(#a4)"/><text class="e" x="306" y="384" text-anchor="middle">completed</text>
+        <line class="l" x1="225" y1="410" x2="82" y2="410" marker-end="url(#a4)"/><text class="e-strong" x="152" y="404" text-anchor="middle">201 Created</text>
+        <line class="l-async" x1="725" y1="430" x2="562" y2="430" marker-end="url(#a4)"/><text class="e" x="643" y="424" text-anchor="middle">claim new rows</text>
+        <line class="l-async" x1="725" y1="452" x2="878" y2="452" marker-end="url(#a4)"/><text class="e" x="802" y="446" text-anchor="middle">Publish</text>
+      </svg>
+    </div>
+    <figcaption><div><span class="fig-id">Fig 4</span><b>The busiest path: <code>POST /api/bank/withdraw</code>.</b> Every rule is checked after the account row is locked, so the answer cannot be stale; the response returns before AWS is involved at all (P1, P3).</div>
+      <div class="legend"><span>—— synchronous call or write</span><span>– – – background, after commit</span><span style="color: var(--sec)">– – – refusal</span></div></figcaption>
+  </figure>
+
+  <h3>5.3 The outbox relay: from committed row to SQS</h3>
+  <figure>
+    <div class="canvas">
+      <svg viewBox="0 0 960 360" role="img" aria-label="The relay claims a batch of unsent rows, publishes each to SNS, which fans out to SQS, and marks it sent; on the first failure it records the error, stops the batch, commits and waits longer before the next try.">
+        <defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+        <rect class="n-flow" x="40" y="14" width="140" height="42" rx="5"/><text class="t" x="110" y="40" text-anchor="middle">OutboxRelay</text>
+        <rect class="n-core" x="270" y="14" width="160" height="42" rx="5"/><text class="t" x="350" y="40" text-anchor="middle">outbox table</text>
+        <rect class="n-ext" x="520" y="14" width="140" height="42" rx="5"/><text class="t" x="590" y="40" text-anchor="middle">Amazon SNS</text>
+        <rect class="n-ext n-dash" x="760" y="14" width="160" height="42" rx="5"/><text class="t" x="840" y="40" text-anchor="middle">SQS queues</text>
+        <line class="l-life" x1="110" y1="56" x2="110" y2="350"/><line class="l-life" x1="350" y1="56" x2="350" y2="350"/><line class="l-life" x1="590" y1="56" x2="590" y2="350"/><line class="l-life" x1="840" y1="56" x2="840" y2="350"/>
+        <line class="l" x1="110" y1="88" x2="348" y2="88" marker-end="url(#a5)"/><text class="e-strong" x="230" y="82" text-anchor="middle">claim ≤ 50 (UPDLOCK, READPAST)</text>
+        <rect class="frame" x="60" y="104" width="860" height="168" rx="4"/>
+        <text class="cap" x="72" y="121">FOR EACH ROW · PUBLISH SUCCEEDS</text>
+        <line class="l" x1="110" y1="138" x2="588" y2="138" marker-end="url(#a5)"/><text class="e" x="350" y="132" text-anchor="middle">Publish (eventType attribute)</text>
+        <line class="l-async" x1="590" y1="158" x2="838" y2="158" marker-end="url(#a5)"/><text class="e" x="714" y="152" text-anchor="middle">copies to each queue</text>
+        <line class="l" x1="110" y1="180" x2="348" y2="180" marker-end="url(#a5)"/><text class="e" x="230" y="174" text-anchor="middle">published_at = now</text>
+        <line class="l-life" x1="60" y1="194" x2="920" y2="194"/>
+        <text class="cap" x="72" y="211" style="fill: var(--sec)">PUBLISH FAILS</text>
+        <line class="l-sec" x1="110" y1="228" x2="588" y2="228" marker-end="url(#a5)"/><text class="e-sec" x="350" y="222" text-anchor="middle">Publish throws (token, topic, network)</text>
+        <line class="l" x1="110" y1="254" x2="348" y2="254" marker-end="url(#a5)"/><text class="e" x="230" y="248" text-anchor="middle">attempts + 1, last_error · stop</text>
+        <line class="l" x1="110" y1="296" x2="348" y2="296" marker-end="url(#a5)"/><text class="e-strong" x="230" y="290" text-anchor="middle">COMMIT</text>
+        <rect class="act-flow" x="116" y="310" width="300" height="30" rx="3"/><text class="s" x="124" y="329" style="fill: var(--ink)">wait 1 s, or 2ⁿ s with jitter (max 5 min) after failures</text>
+      </svg>
+    </div>
+    <figcaption><div><span class="fig-id">Fig 5</span><b>Relay cycle.</b> A failed publish never loses an event and never jumps the queue: the row stays unsent, the batch stops, and the relay waits longer before trying again (observed: 20 s, 45 s, 1 min 41 s, then recovery once the credentials were fixed).</div></figcaption>
+  </figure>
+</section>
+
+<section id="deployment">
+  <h2><span class="num">6</span>Environments and production target<span class="ref">arc42 §7</span></h2>
+  <p class="prose">The build, the SQL scripts and the configuration keys are the same everywhere. Only three edges change: which SQL Server the connection string points at, where that secret lives, and which AWS identity and region publish events. Docker support was removed; the API runs directly on the host.</p>
+  <figure>
+    <div class="canvas">
+      <svg viewBox="0 0 960 380" role="img" aria-label="One build runs in three environments that differ only in database, secret storage and AWS identity: local SQL Server, a public test RDS instance, and a private Multi-AZ RDS target.">
+        <defs><marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+        <rect class="n-core-strong" x="280" y="10" width="400" height="64" rx="6"/><text class="t-inv" x="480" y="36" text-anchor="middle">BankWithdrawalAPI · one build</text><text class="s-inv" x="480" y="56" text-anchor="middle">same code, SQL scripts and configuration keys everywhere</text>
+        <path class="l" d="M400,74 V100 H160 V128" marker-end="url(#a6)"/><line class="l" x1="480" y1="74" x2="480" y2="128" marker-end="url(#a6)"/><path class="l" d="M560,74 V100 H800 V128" marker-end="url(#a6)"/>
+        <rect class="boundary" x="10" y="130" width="300" height="236" rx="8"/><text class="cap" x="24" y="150">LOCAL DEV · AS BUILT</text>
+        <rect class="boundary" x="330" y="130" width="300" height="236" rx="8"/><text class="cap" x="344" y="150">AWS TEST · AS BUILT</text>
+        <rect class="boundary" x="650" y="130" width="300" height="236" rx="8"/><text class="cap" x="664" y="150">PRODUCTION · TARGET</text>
+        <rect class="n-core" x="25" y="162" width="270" height="52" rx="5"/><text class="t" x="39" y="184">SQL Server on the PC</text><text class="s" x="39" y="201">localhost · Windows authentication</text>
+        <rect class="n-core" x="345" y="162" width="270" height="52" rx="5"/><text class="t" x="359" y="184">RDS SQL Server Express</text><text class="s" x="359" y="201">public · one IP on 1433 · SQL login</text>
+        <rect class="n-core" x="665" y="162" width="270" height="52" rx="5"/><text class="t" x="679" y="184">RDS SQL Server, Multi-AZ</text><text class="s" x="679" y="201">private subnet · least-privilege app login</text>
+        <rect class="n-sec" x="25" y="232" width="270" height="52" rx="5"/><text class="t" x="39" y="254">appsettings.json</text><text class="s" x="39" y="271">no secret: Windows login</text>
+        <rect class="n-sec" x="345" y="232" width="270" height="52" rx="5"/><text class="t" x="359" y="254">.NET user secrets</text><text class="s" x="359" y="271">ConnectionStrings:Bank, outside the repo</text>
+        <rect class="n-sec" x="665" y="232" width="270" height="52" rx="5"/><text class="t" x="679" y="254">AWS Secrets Manager</text><text class="s" x="679" y="271">injected as an environment variable</text>
+        <rect class="n-ext" x="25" y="302" width="270" height="52" rx="5"/><text class="t" x="39" y="324">SNS + SQS · us-east-1</text><text class="s" x="39" y="341">CLI profile bank-test</text>
+        <rect class="n-ext" x="345" y="302" width="270" height="52" rx="5"/><text class="t" x="359" y="324">SNS + SQS · us-east-1</text><text class="s" x="359" y="341">CLI profile bank-test</text>
+        <rect class="n-ext" x="665" y="302" width="270" height="52" rx="5"/><text class="t" x="679" y="324">SNS + SQS · af-south-1</text><text class="s" x="679" y="341">task IAM role, no keys on disk</text>
+      </svg>
+    </div>
+    <figcaption><div><span class="fig-id">Fig 6</span><b>Environments.</b> Moving from local to RDS changed one user secret and no code; the same 18 checks passed on both.</div>
+      <div class="legend"><span><i class="lg-core"></i>Database</span><span><i class="lg-sec"></i>Where the secret lives</span><span><i class="lg-ext"></i>AWS identity and region</span></div></figcaption>
+  </figure>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Concern</th><th>Local dev (as built)</th><th>AWS test (as built)</th><th>Production (recommended)</th></tr></thead>
+    <tbody>
+      <tr><td class="k">How it starts</td><td>Visual Studio <b>http</b> profile or <code>dotnet run --launch-profile http</code>, port 5080, Development</td><td>Same; RDS selected by the user secret</td><td>Container on ECS Fargate or Elastic Beanstalk, Production</td></tr>
+      <tr><td class="k">Database</td><td>Default instance, database <code>Bank</code></td><td><code>bank-db</code>: SQL Server Express 2019, <code>db.t3.micro</code>, 20 GB, single AZ</td><td>Standard edition, Multi-AZ, deletion protection, backups ≥ 7 days</td></tr>
+      <tr><td class="k">Network</td><td>Loopback only</td><td>Publicly accessible; security group <code>bank-db-sg</code> allows 1433 from one IP</td><td>Private subnets; only the service's security group reaches 1433</td></tr>
+      <tr><td class="k">TLS to the database</td><td><code>TrustServerCertificate=true</code> (local self-signed)</td><td><code>Encrypt=true</code>, certificate not validated</td><td><code>Encrypt=true</code>, RDS CA validated</td></tr>
+      <tr><td class="k">AWS region</td><td>us-east-1 (af-south-1 is opt-in and disabled on the test account)</td><td>us-east-1</td><td>af-south-1: customer data stays in South Africa (POPIA)</td></tr>
+      <tr><td class="k">Failure seen when wrong</td><td>Started without the launch profile → Production defaults → <i>"security token is invalid"</i>; withdrawals still worked, events waited</td><td>IP changed → connection timeout</td><td>Prevent: fail startup if the topic ARN is a placeholder (R7)</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="crosscutting">
+  <h2><span class="num">7</span>Security and integration concepts<span class="ref">arc42 §8</span></h2>
+  <figure>
+    <div class="canvas">
+      <svg viewBox="0 0 960 230" role="img" aria-label="Every withdrawal passes input validation, the idempotency check, the row lock with the business policy, and database constraints before it commits; each gate can refuse it.">
+        <defs><marker id="a7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+        <rect class="n-plain" x="10" y="40" width="125" height="86" rx="6"/><text class="t" x="22" y="64">Any request</text><text class="s" x="22" y="84">POST withdraw</text><text class="s" x="22" y="100">JSON + header</text>
+        <rect class="n-sec" x="165" y="30" width="160" height="106" rx="6"/><text class="cap" x="177" y="50" style="fill: var(--sec)">GATE 1</text><text class="t" x="177" y="70">Input validation</text><text class="s" x="177" y="90">[ApiController]</text><text class="s" x="177" y="106">fails → 400</text>
+        <rect class="n-sec" x="355" y="30" width="160" height="106" rx="6"/><text class="cap" x="367" y="50" style="fill: var(--sec)">GATE 2</text><text class="t" x="367" y="70">Idempotency key</text><text class="s" x="367" y="90">same body → 200 replay</text><text class="s" x="367" y="106">other body → 409</text>
+        <rect class="n-sec" x="545" y="30" width="160" height="106" rx="6"/><text class="cap" x="557" y="50" style="fill: var(--sec)">GATE 3</text><text class="t" x="557" y="70">Row lock + policy</text><text class="s" x="557" y="90">no account → 404</text><text class="s" x="557" y="106">rule fails → 422</text>
+        <rect class="n-sec" x="735" y="30" width="160" height="106" rx="6"/><text class="cap" x="747" y="50" style="fill: var(--sec)">GATE 4</text><text class="t" x="747" y="70">DB constraints</text><text class="s" x="747" y="90">balance ≥ 0 · unique key</text><text class="s" x="747" y="106">violation → rollback</text>
+        <line class="l" x1="135" y1="83" x2="163" y2="83" marker-end="url(#a7)"/><line class="l" x1="325" y1="83" x2="353" y2="83" marker-end="url(#a7)"/><line class="l" x1="515" y1="83" x2="543" y2="83" marker-end="url(#a7)"/><line class="l" x1="705" y1="83" x2="733" y2="83" marker-end="url(#a7)"/><line class="l" x1="895" y1="83" x2="950" y2="83" marker-end="url(#a7)"/>
+        <text class="e-strong" x="922" y="70" text-anchor="middle">commit</text>
+        <line class="l-sec" x1="245" y1="136" x2="245" y2="180" marker-end="url(#a7)"/><line class="l-sec" x1="435" y1="136" x2="435" y2="180" marker-end="url(#a7)"/><line class="l-sec" x1="625" y1="136" x2="625" y2="180" marker-end="url(#a7)"/><line class="l-sec" x1="815" y1="136" x2="815" y2="180" marker-end="url(#a7)"/>
+        <rect class="n-sec n-dash" x="165" y="182" width="730" height="38" rx="6"/><text class="t" x="530" y="206" text-anchor="middle" style="fill: var(--sec)">Refused: no debit and no event; a ProblemDetails body says why</text>
+      </svg>
+    </div>
+    <figcaption><div><span class="fig-id">Fig 7</span><b>Defence in depth.</b> Gates 1 and 2 are cheap and run first; gate 3 runs under the lock so its answer cannot be stale; gate 4 holds even if a future code path forgets a check. A 422 still writes its audit row. Authentication is not one of the gates yet (R1).</div></figcaption>
+  </figure>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Pattern</th><th>How it is applied</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Transactional outbox</td><td>Event row inserted in the withdrawal's transaction; <code>OutboxRelay</code> publishes after commit</td><td>No debit without an event, no event for a rolled-back debit (P1, P3)</td></tr>
+      <tr><td class="k">Idempotency key</td><td><code>Idempotency-Key</code> header, <code>UNIQUE</code> in <code>withdrawals</code>; a race on the same key is caught as SQL error 2627/2601 and answered with the winner's result</td><td>Mobile and ATM networks retry on timeout (P4)</td></tr>
+      <tr><td class="k">Pessimistic row lock</td><td><code>WITH (UPDLOCK, ROWLOCK)</code> on the account for the whole transaction</td><td>Status, limits and funds are checked against a balance nobody else can change (P2)</td></tr>
+      <tr><td class="k">Retry with backoff and jitter</td><td>AWS SDK retries each call; the relay then waits 2ⁿ × poll interval, capped at 5 min, randomised between half and full</td><td>An outage does not flood SNS or the logs; several instances do not retry in step</td></tr>
+      <tr><td class="k">At-least-once delivery</td><td>Each event carries <code>eventId</code>; optional FIFO topic uses it as de-duplication id and the account id as group</td><td>Outbox retries and SQS redelivery can repeat a message; consumers ignore ids they have seen</td></tr>
+      <tr><td class="k">Audit log</td><td>One <code>withdrawals</code> row per attempt, written once, with reason and balance after</td><td>Disputes, reconciliation and fraud analysis (P5)</td></tr>
+      <tr><td class="k">Errors as ProblemDetails</td><td>RFC 9457 bodies for 400/404/409/422 with a <code>reason</code> code; no stack traces</td><td>Clients branch on status and reason, not on text</td></tr>
+      <tr><td class="k">No secrets in the solution</td><td>Connection strings in user secrets (dev) or Secrets Manager (target); AWS credentials from the profile or IAM role</td><td>The repository can be shared without leaking credentials</td></tr>
+      <tr><td class="k">Fail fast on configuration</td><td><code>ValidateDataAnnotations().ValidateOnStart()</code> on limits, events and outbox options</td><td>A wrong value stops startup instead of failing a customer (P6)</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="decisions">
+  <h2><span class="num">8</span>Architecture decisions<span class="ref">arc42 §9 · ADR</span></h2>
+  <div class="adrs">
+    <article class="adr"><span class="aid">AD-01</span><h3>Lock the account row instead of optimistic concurrency</h3>
+      <dl><dt>Context</dt><dd>Once status and daily limits were added, a single conditional <code>UPDATE … WHERE balance &gt;= @amount</code> could no longer express every rule, and the daily total needs a consistent view.</dd>
+      <dt>Decision</dt><dd><code>SELECT … WITH (UPDLOCK, ROWLOCK)</code> at the start of the transaction; every rule runs after it.</dd>
+      <dt>Rejected</dt><dd>A version column with retry on conflict.</dd>
+      <dt>Consequence</dt><dd>Withdrawals on the same account queue for a few milliseconds; other accounts are unaffected. <code>UPDLOCK</code> rather than a shared lock avoids the deadlock two readers-then-writers would cause. A busy account never sees retry storms.</dd></dl></article>
+    <article class="adr"><span class="aid">AD-02</span><h3>Publish events through a transactional outbox</h3>
+      <dl><dt>Context</dt><dd>The original code published to SNS after <code>return</code> (unreachable), and even if reachable the update and publish were not atomic.</dd>
+      <dt>Decision</dt><dd>Insert the event into <code>outbox</code> in the same transaction; a background relay publishes and marks it.</dd>
+      <dt>Rejected</dt><dd>Publishing inside the request; change data capture (Debezium) on the table.</dd>
+      <dt>Consequence</dt><dd>Events arrive about 1–2 s later and at least once, so consumers de-duplicate on <code>eventId</code>. SNS outages no longer affect withdrawals: observed when a misconfigured instance ran all 18 checks while every publish failed.</dd></dl></article>
+    <article class="adr"><span class="aid">AD-03</span><h3>Dapper with hand-written SQL, not Entity Framework Core</h3>
+      <dl><dt>Context</dt><dd>Correctness depends on exact statements: lock hints, <code>OUTPUT inserted.balance</code>, <code>READPAST</code>, and one transaction shared by three repositories.</dd>
+      <dt>Decision</dt><dd>Dapper over <code>Microsoft.Data.SqlClient</code>; ten statements, each in a small repository method; schema in versioned scripts.</dd>
+      <dt>Rejected</dt><dd>EF Core, as in the Demo solution. It would still need <code>FromSql</code> for the lock and adds a change tracker the write-once data does not use.</dd>
+      <dt>Consequence</dt><dd>The SQL is visible in review and in the code. Costs: no compile-time SQL checking (covered by the smoke test against real databases) and SQL Server–specific syntax.</dd></dl></article>
+    <article class="adr"><span class="aid">AD-04</span><h3>A relational database: SQL Server on Amazon RDS</h3>
+      <dl><dt>Context</dt><dd>The debit, audit row and event must commit atomically, and amounts must be exact decimals.</dd>
+      <dt>Decision</dt><dd>SQL Server (local for development, RDS for SQL Server on AWS) with <code>DECIMAL(19,2)</code>, check constraints and row locks.</dd>
+      <dt>Rejected</dt><dd>DynamoDB with <code>TransactWriteItems</code> and Streams; PostgreSQL on RDS/Aurora (cheaper, same design with <code>FOR UPDATE SKIP LOCKED</code>).</dd>
+      <dt>Consequence</dt><dd>Fits the existing <code>accounts</code> table and a .NET team; RDS handles patching, backups and failover. Licence cost is included in the RDS price.</dd></dl></article>
+    <article class="adr"><span class="aid">AD-05</span><h3>Controllers in the Demo's solution layout; no Docker for now</h3>
+      <dl><dt>Context</dt><dd>The service was moved from Minimal APIs into the layout of <code>DemoMicroServiceSolution</code>. Its docker-compose setup could not reach the local SQL Server (Windows authentication only, TCP disabled), and F5 started the container by default.</dd>
+      <dt>Decision</dt><dd>An <code>[ApiController]</code> controller; the Dockerfile and docker-compose project removed; the API runs on the host with the <b>http</b> launch profile.</dd>
+      <dt>Rejected</dt><dd>Keeping docker-compose and reconfiguring SQL Server for TCP and SQL logins.</dd>
+      <dt>Consequence</dt><dd>Simple local runs and one fewer moving part. Hosting on ECS needs a Dockerfile again (Visual Studio: Add → Docker Support).</dd></dl></article>
+    <article class="adr"><span class="aid">AD-06</span><h3>The daily limit follows the bank's business day</h3>
+      <dl><dt>Context</dt><dd>A UTC day would reset the limit at 02:00 in South Africa.</dd>
+      <dt>Decision</dt><dd>Sum completed withdrawals since 00:00 in <code>Africa/Johannesburg</code> (configurable), computed with an injected <code>TimeProvider</code>.</dd>
+      <dt>Rejected</dt><dd>Calendar day in UTC; a rolling 24-hour window.</dd>
+      <dt>Consequence</dt><dd>Matches what customers expect; the clock is replaceable in tests. Multi-country use would need the zone per account or product.</dd></dl></article>
+  </div>
+</section>
+
+<section id="quality">
+  <h2><span class="num">9</span>Quality scenarios<span class="ref">arc42 §10</span></h2>
+  <p class="prose">Test numbers refer to <code>tests/smoke-test.sh</code>, which ran 18/18 against local SQL Server and against Amazon RDS on 29 Nov 2026.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Quality</th><th>Stimulus</th><th>Response</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Integrity</td><td>Client retries a withdrawal after a timeout</td><td>Same result returned with 200; balance debited once</td><td><span class="chip c-plain">test 2</span> <span class="chip c-plain">balance 9 899.50</span></td></tr>
+      <tr><td class="k">Integrity</td><td>Same key reused for a different amount</td><td>409, nothing written</td><td><span class="chip c-plain">test 3</span></td></tr>
+      <tr><td class="k">Integrity</td><td>Two withdrawals on one account at the same moment</td><td>Second waits for the lock and sees the first's debit; balance never negative</td><td><span class="chip c-warn">design + CHECK constraint; no concurrency test yet (R3)</span></td></tr>
+      <tr><td class="k">Correctness</td><td>Amount over the per-transaction limit; limit reached for the day</td><td>422 <code>ExceedsPerTransactionLimit</code>; 422 <code>ExceedsDailyLimit</code> on the next 0.01</td><td><span class="chip c-plain">tests 6, 7a–c</span></td></tr>
+      <tr><td class="k">Availability</td><td>SNS rejects every publish (invalid credentials)</td><td>Withdrawals still succeed; events wait in <code>outbox</code></td><td><span class="chip c-ok">observed: 18/18 with every publish failing</span></td></tr>
+      <tr><td class="k">Recoverability</td><td>Credentials fixed while events are waiting</td><td>Waiting events published on the next cycle, no manual step</td><td><span class="chip c-ok">observed: 3 stuck rows sent at 18:51:24</span></td></tr>
+      <tr><td class="k">Resilience</td><td>SNS keeps failing</td><td>Relay backs off instead of retrying every second</td><td><span class="chip c-ok">observed: waits 20 s → 45 s → 1 min 41 s</span></td></tr>
+      <tr><td class="k">Latency of events</td><td>A withdrawal commits</td><td>Event in SQS within a few seconds</td><td><span class="chip c-ok">measured 1.8–2.3 s</span></td></tr>
+      <tr><td class="k">Portability</td><td>Database moved from local SQL Server to RDS</td><td>No code change; one user secret</td><td><span class="chip c-ok">18/18 on both</span></td></tr>
+      <tr><td class="k">Robustness</td><td>Malformed or invalid input</td><td>400 ValidationProblemDetails, nothing stored</td><td><span class="chip c-plain">tests 9–13b</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="risks">
+  <h2><span class="num">10</span>Risks and technical debt<span class="ref">arc42 §11</span></h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>#</th><th>Risk or debt</th><th>Impact</th><th>Mitigation</th></tr></thead>
+    <tbody>
+      <tr><td class="id">R1</td><td>No authentication or account-ownership check: any caller can debit any account</td><td><span class="chip c-sec">high</span></td><td>Out of scope per the brief. Before production: API gateway or JWT bearer authentication, and an ownership check as a fifth gate</td></tr>
+      <tr><td class="id">R2</td><td>Test RDS instance is publicly reachable and the app uses the master login</td><td><span class="chip c-warn">medium</span></td><td>Restricted to one IP; for anything beyond testing: private subnet, dedicated least-privilege login, password in Secrets Manager</td></tr>
+      <tr><td class="id">R3</td><td>No automated unit or concurrency tests, no CI pipeline; the smoke test is run by hand</td><td><span class="chip c-warn">medium</span></td><td>Unit tests for <code>WithdrawalPolicy</code> and <code>OutboxBackoff</code> (both pure); a parallel-withdrawal integration test; run all in CI on every change</td></tr>
+      <tr><td class="id">R4</td><td>A message that always fails blocks the outbox behind it (no dead-letter state)</td><td><span class="chip c-warn">medium</span></td><td>Mark rows past N attempts as dead and alert; alarm on unsent rows older than N seconds</td></tr>
+      <tr><td class="id">R5</td><td><code>/health</code> reports Healthy even when the database is unreachable</td><td><span class="chip c-plain">low</span></td><td>Add a SQL Server health check (readiness) separate from liveness</td></tr>
+      <tr><td class="id">R6</td><td>Balance is a single mutable column, not a ledger</td><td><span class="chip c-warn">medium</span></td><td>Double-entry ledger entries with a derived balance; holds for available vs ledger balance</td></tr>
+      <tr><td class="id">R7</td><td>Started without the Development profile, the app silently uses placeholder SNS settings and every publish fails</td><td><span class="chip c-warn">medium</span></td><td>Observed during testing. Fail startup when the topic ARN contains the placeholder account; document the launch profile (done)</td></tr>
+      <tr><td class="id">R8</td><td>Database certificate not validated in local and test (<code>TrustServerCertificate=true</code>)</td><td><span class="chip c-warn">medium</span></td><td>Install the RDS CA bundle and set <code>TrustServerCertificate=false</code> outside local development</td></tr>
+    </tbody>
+  </table></div>
+</section>
+</main>
+</div>
