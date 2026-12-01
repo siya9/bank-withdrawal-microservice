@@ -258,7 +258,7 @@ pre.json { background: var(--surface); border: 1px solid var(--line); border-rad
     <li><a href="#alm"><span>10</span>ALM</a></li>
     <li><a href="#test"><span>11</span>Test scenarios</a></li>
   </ol>
-  <div class="companion">Companion document <a href="https://claude.ai/artifact/RfaxeDQz8kRrkAQDPevfCR">Bank Withdrawal API · Solution Architecture →</a></div>
+  <div class="companion">Companion document <a href="https://claude.ai/artifact/RCnRc9J4ivwGsYgFqpfop6">Bank Withdrawal API · Solution Architecture →</a></div>
 </nav>
 
 <main>
@@ -271,8 +271,8 @@ pre.json { background: var(--surface); border: 1px solid var(--line); border-rad
   </div>
   <dl class="meta">
     <div><dt>Document</dt><dd class="mono">BWA-SDD-01</dd></div>
-    <div><dt>Version</dt><dd>1.0 · 29 Nov 2026</dd></div>
-    <div><dt>Status</dt><dd class="status">Built · 18/18 checks pass</dd></div>
+    <div><dt>Version</dt><dd>1.1 · 1 Dec 2026</dd></div>
+    <div><dt>Status</dt><dd class="status">Built · 55 unit tests · 22/22 checks pass</dd></div>
     <div><dt>Author</dt><dd>Siya</dd></div>
     <div><dt>API base path</dt><dd class="mono">/api/bank</dd></div>
     <div><dt>Event</dt><dd class="mono">bank.withdrawal.completed</dd></div>
@@ -290,21 +290,23 @@ pre.json { background: var(--surface); border: 1px solid var(--line); border-rad
 
 <section id="trace">
   <h2><span class="num">2</span>Requirements traceability</h2>
-  <p class="prose">Each requirement, the design's answer, the component that implements it and the check that proves it. Test numbers are the checks in <code>tests/smoke-test.sh</code> (§11).</p>
+  <p class="prose">Each requirement, the design's answer, the component that implements it and the check that proves it. Test numbers are the checks in <code>tests/smoke-test.sh</code> (§11); class names are unit tests in <code>tests/BankWithdrawalAPI.Tests</code>.</p>
   <div class="table-wrap"><table>
     <thead><tr><th>Requirement</th><th>Design response</th><th>Built as</th><th>Verified by</th></tr></thead>
     <tbody>
-      <tr><td class="k">REQ-01 Debit only if the balance covers the amount</td><td>Funds rule evaluated after the row lock; <code>CHECK (balance &gt;= 0)</code> as a safety net</td><td><span class="chip c-core">WithdrawalPolicy</span><span class="chip c-core">accounts</span></td><td><span class="chip c-plain">test 4</span></td></tr>
+      <tr><td class="k">REQ-01 Debit only if the balance covers the amount</td><td>Funds rule evaluated after the row lock; the debit re-checks <code>balance &gt;= amount</code>; <code>CHECK (balance &gt;= 0)</code> as a safety net</td><td><span class="chip c-core">WithdrawalPolicy</span><span class="chip c-core">accounts</span></td><td><span class="chip c-plain">test 4</span><span class="chip c-ok">WithdrawalPolicyTests</span></td></tr>
       <tr><td class="k">REQ-02 Publish an event when a withdrawal succeeds</td><td>Event written to the outbox in the same transaction, relayed to SNS</td><td><span class="chip c-flow">OutboxRelay</span><span class="chip c-ext">SNS</span></td><td><span class="chip c-ok">3 events in SQS per run</span></td></tr>
       <tr><td class="k">REQ-03 Correct under concurrent withdrawals</td><td>Account row locked for the transaction</td><td><span class="chip c-core">AccountRepository</span></td><td><span class="chip c-warn">design review; test planned</span></td></tr>
       <tr><td class="k">REQ-04 A retried request is not a second debit</td><td><code>Idempotency-Key</code> header, unique per withdrawal</td><td><span class="chip c-core">withdrawals.idempotency_key</span></td><td><span class="chip c-plain">tests 2, 3</span></td></tr>
-      <tr><td class="k">REQ-05 Reject malformed input before any work</td><td>Model validation on body and header</td><td><span class="chip c-core">WithdrawalRequest</span><span class="chip c-core">[MoneyAmount]</span></td><td><span class="chip c-plain">tests 9–13b</span></td></tr>
-      <tr><td class="k">REQ-06 Clear outcomes for the caller</td><td>Status codes 200/201/400/404/409/422 with RFC 9457 bodies and a <code>reason</code> code</td><td><span class="chip c-core">BankController</span><span class="chip c-core">DomainExceptionHandler</span></td><td><span class="chip c-plain">all 18 checks</span></td></tr>
+      <tr><td class="k">REQ-05 Reject malformed input before any work</td><td>Model validation on body and header; JSON only, body ≤ 4 KB; amount within DECIMAL(19,2); key limited to safe characters</td><td><span class="chip c-core">WithdrawalRequest</span><span class="chip c-core">[MoneyAmount]</span><span class="chip c-core">IdempotencyKey</span></td><td><span class="chip c-plain">tests 9–13e</span><span class="chip c-ok">RequestValidationTests</span></td></tr>
+      <tr><td class="k">REQ-06 Clear outcomes for the caller</td><td>Status codes 200/201/400/404/409/413/415/422 with RFC 9457 bodies and a <code>reason</code> code</td><td><span class="chip c-core">BankController</span><span class="chip c-core">DomainExceptionHandler</span></td><td><span class="chip c-plain">all 22 checks</span></td></tr>
       <tr><td class="k">REQ-07 Only active accounts can be debited</td><td>Account status column; frozen, dormant and closed refused</td><td><span class="chip c-core">WithdrawalPolicy</span></td><td><span class="chip c-plain">test 5</span></td></tr>
-      <tr><td class="k">REQ-08 Per-transaction and daily limits</td><td>Config-driven limits; day = business day in Johannesburg</td><td><span class="chip c-core">WithdrawalPolicy</span><span class="chip c-plain">appsettings</span></td><td><span class="chip c-plain">tests 6, 7a–c</span></td></tr>
+      <tr><td class="k">REQ-08 Per-transaction and daily limits</td><td>Config-driven limits; day = business day in Johannesburg</td><td><span class="chip c-core">WithdrawalPolicy</span><span class="chip c-core">BusinessDay</span><span class="chip c-plain">appsettings</span></td><td><span class="chip c-plain">tests 6, 7a–c</span><span class="chip c-ok">BusinessDayTests</span></td></tr>
       <tr><td class="k">REQ-09 Know what happened to any request</td><td>Audit row for every completed or rejected attempt; lookup by id</td><td><span class="chip c-core">withdrawals</span><span class="chip c-core">GET withdrawals/{id}</span></td><td><span class="chip c-plain">tests 14, 15</span></td></tr>
       <tr><td class="k">REQ-10 An SNS outage must not fail withdrawals</td><td>The request never calls SNS; the relay retries with backoff</td><td><span class="chip c-flow">OutboxRelay</span></td><td><span class="chip c-ok">observed during testing</span></td></tr>
       <tr><td class="k">REQ-11 Run on Amazon RDS</td><td>Connection string in user secrets; same code and scripts</td><td><span class="chip c-ext">RDS bank-db</span></td><td><span class="chip c-ok">18/18 on RDS</span></td></tr>
+      <tr><td class="k">REQ-12 Payment data is not cached or leaked</td><td><code>Cache-Control: no-store</code>; the response has no balance; security headers; balances never logged</td><td><span class="chip c-core">BankController</span><span class="chip c-core">Program.cs</span></td><td><span class="chip c-plain">test 13f</span><span class="chip c-ok">DomainTests</span></td></tr>
+      <tr><td class="k">REQ-13 Code meets SonarQube standards</td><td>SonarQube C# rules and .NET analyzers in every build; warnings fail it</td><td><span class="chip c-plain">Directory.Build.props</span></td><td><span class="chip c-ok">0 warnings, 0 errors</span></td></tr>
     </tbody>
   </table></div>
 </section>
@@ -407,14 +409,14 @@ pre.json { background: var(--surface); border: 1px solid var(--line); border-rad
   </table></div>
   <p class="prose">Every withdrawal request is checked in this order; the first failure decides the answer.</p>
   <ol class="checks">
-    <li><span><b>Well-formed JSON.</b> Otherwise 400.</span></li>
+    <li><span><b>JSON, at most 4 KB.</b> Another <code>Content-Type</code>: 415. A larger body: 413. Malformed JSON: 400.</span></li>
     <li><span><b>accountId</b> present and at least 1. Otherwise 400.</span></li>
-    <li><span><b>amount</b> present, greater than zero, at most two decimal places. Otherwise 400.</span></li>
-    <li><span><b>Idempotency-Key</b> header present, 8 to 64 characters. Otherwise 400.</span></li>
+    <li><span><b>amount</b> present, greater than zero, at most two decimal places, at most 99 999 999 999 999 999.99. Otherwise 400.</span></li>
+    <li><span><b>Idempotency-Key</b> header present, 8 to 64 characters, only letters, digits and <code>. _ : -</code>. Otherwise 400.</span></li>
     <li><span><b>Key seen before?</b> Same account and amount: the stored result with 200. Different: 409.</span></li>
     <li><span><b>Account exists</b> (now locked for this request). Otherwise 404.</span></li>
     <li><span><b>Business rules</b> 1–4 in §7, in that order. The first failure: 422 with its reason, and a REJECTED row.</span></li>
-    <li><span><b>Database constraints</b> on commit: balance not negative, key unique. A violation rolls everything back.</span></li>
+    <li><span><b>Database guards</b>: the debit only applies while <code>balance &gt;= amount</code>, the balance can't go negative, and the key must be unique. A violation rolls everything back. Once every write has succeeded, the commit is not cancelled, even if the client disconnects.</span></li>
   </ol>
 </section>
 
@@ -432,7 +434,7 @@ pre.json { background: var(--surface); border: 1px solid var(--line); border-rad
   </table></div>
   <div class="two">
     <div class="callout"><b>Rejected is recorded, not discarded.</b> A 422 still writes a <code>withdrawals</code> row with status REJECTED and the reason, so disputes and fraud analysis see every attempt. No money moves and no event is sent.</div>
-    <div class="callout"><b>Limits are configuration.</b> <code>Withdrawals:Limits</code> in <code>appsettings.json</code>; validated at startup (each must be at least 0.01), changeable per environment without a code change.</div>
+    <div class="callout"><b>Limits are configuration.</b> <code>Withdrawals:Limits</code> in <code>appsettings.json</code>; validated at startup (each must be at least 0.01, and the per-transaction limit cannot exceed the daily limit), changeable per environment without a code change.</div>
   </div>
 </section>
 
@@ -448,8 +450,10 @@ pre.json { background: var(--surface); border: 1px solid var(--line); border-rad
       <tr><td class="k">Unknown account</td><td><span class="chip c-sec">404</span> "Account not found"</td><td>no event, no row</td></tr>
       <tr><td class="k">Key reused for another request</td><td><span class="chip c-sec">409</span> "Idempotency key conflict"</td><td>no event, no row</td></tr>
       <tr><td class="k">Invalid request</td><td><span class="chip c-sec">400</span> ValidationProblemDetails with an <code>errors</code> map per field</td><td>no event, no row</td></tr>
+      <tr><td class="k">Body too large; not JSON</td><td><span class="chip c-sec">413</span> <span class="chip c-sec">415</span> ProblemDetails</td><td>no event, no row</td></tr>
     </tbody>
   </table></div>
+  <p class="prose">Every response from the withdrawal routes carries <code>Cache-Control: no-store</code>, and every response carries <code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: DENY</code>, a deny-all <code>Content-Security-Policy</code> and <code>Referrer-Policy: no-referrer</code>. The response body never contains the account balance.</p>
   <p class="prose">The event, as received in SQS during testing (raw message delivery; message attribute <code>eventType</code> carries the type for subscription filters):</p>
 <pre class="json">{"eventId":"37fcf5b3-0fe6-4430-940c-e8a51dcbcbd8","eventType":"bank.withdrawal.completed","schemaVersion":1,
  "occurredAt":"2026-11-29T17:51:16.7388819+00:00","withdrawalId":"758b7517-bacd-4caf-a626-81ca5a7d23bf",
@@ -472,6 +476,7 @@ pre.json { background: var(--surface); border: 1px solid var(--line); border-rad
       <tr><td class="k">Client teams</td><td>Metric <code>bank.withdrawals.replayed</code></td><td>How often clients retry: a rise points at timeouts upstream</td></tr>
       <tr><td class="k">Support, disputes</td><td><code>GET /api/bank/withdrawals/{id}</code> and the <code>withdrawals</code> table</td><td>The outcome, reason and balance after for any attempt</td></tr>
       <tr><td class="k">Consumers</td><td>SQS queue depth (<code>ApproximateNumberOfMessages</code>)</td><td>Whether a consumer is keeping up</td></tr>
+      <tr><td class="k">Operations</td><td>Log event ids: 1000 processed, 1001 replay, 1100 relay cycle failed, 1101 recovered, 1102 retrying, 1103 publish failed</td><td>Stable ids that alerts and log queries can match on, whatever the message text</td></tr>
     </tbody>
   </table></div>
 </section>
@@ -479,18 +484,20 @@ pre.json { background: var(--surface); border: 1px solid var(--line); border-rad
 <section id="alm">
   <h2><span class="num">10</span>ALM and environments</h2>
   <ul class="plain prose">
-    <li><b>Solution.</b> <code>BankMicroServiceSolution.slnx</code> with one project, <code>BankWithdrawalAPI</code> (.NET 10, namespaces <code>Bank.Withdrawals.*</code>). Open the <code>.slnx</code>, not the folder, so the launch profile applies.</li>
-    <li><b>Build.</b> <code>TreatWarningsAsErrors</code> is on, including NuGet vulnerability warnings: a known-vulnerable package fails the build.</li>
+    <li><b>Solution.</b> <code>BankMicroServiceSolution.slnx</code> with two projects: <code>BankWithdrawalAPI</code> (.NET 10, namespaces <code>Bank.Withdrawals.*</code>) and <code>BankWithdrawalAPI.Tests</code> (xUnit). Open the <code>.slnx</code>, not the folder, so the launch profile applies.</li>
+    <li><b>Source control.</b> GitHub repository <code>bank-withdrawal-microservice</code>, branch <code>main</code>.</li>
+    <li><b>Build.</b> <code>Directory.Build.props</code> applies the SonarQube C# rules (<code>SonarAnalyzer.CSharp</code>) and the .NET <code>latest-recommended</code> analyzers to every project. <code>TreatWarningsAsErrors</code> is on, so any analyzer issue fails the build, and so does a known-vulnerable package.</li>
+    <li><b>Tests.</b> <code>dotnet test</code> runs 55 unit tests with no database or AWS; the smoke test runs against a live API.</li>
     <li><b>Database changes.</b> Versioned scripts: <code>db/V1__withdrawal_schema.sql</code> for every environment; <code>db/local/</code> scripts create and reset test data and are never run against production.</li>
     <li><b>Configuration.</b> <code>appsettings.json</code> holds defaults, <code>appsettings.Development.json</code> the test AWS profile and topic, user secrets the RDS connection string. Removing that secret switches back to the local database.</li>
     <li><b>Running.</b> <b>http</b> profile, port 5080, Development. Starting without it gives port 5000 and Production settings, and events stop.</li>
-    <li><b>Not yet in place.</b> Source control, a CI pipeline, automated unit tests and a hosting target (container or Elastic Beanstalk). See the Architecture's risks R3 and AD-05.</li>
+    <li><b>Not yet in place.</b> A CI pipeline, integration tests against SQL Server, and a hosting target (container or Elastic Beanstalk). See the Architecture's risk R3 and AD-05.</li>
   </ul>
 </section>
 
 <section id="test">
   <h2><span class="num">11</span>Test scenarios</h2>
-  <p class="prose">Run with Git Bash after resetting the data (<code>db/local/seed.sql</code>): <code>bash tests/smoke-test.sh http://localhost:5080</code>. Test accounts: 1 (10 000, active), 2 (100, active), 3 (5 000, frozen), 4 (500 000, active). All 18 passed against local SQL Server and against Amazon RDS on 29 Nov 2026.</p>
+  <p class="prose">Run with Git Bash after resetting the data (<code>db/local/seed.sql</code>): <code>bash tests/smoke-test.sh http://localhost:5080</code>. Test accounts: 1 (10 000, active), 2 (100, active), 3 (5 000, frozen), 4 (500 000, active). The original 18 passed against local SQL Server and against Amazon RDS on 29 Nov 2026. The extended 22 passed against local SQL Server on 1 Dec 2026, together with 55 unit tests (<code>dotnet test</code>).</p>
   <div class="table-wrap"><table>
     <thead><tr><th>#</th><th>Scenario</th><th>Expected</th><th>Shows</th></tr></thead>
     <tbody>
@@ -506,6 +513,10 @@ pre.json { background: var(--surface); border: 1px solid var(--line); border-rad
       <tr><td class="id">9–11</td><td>Amount −5; amount 1.005; amount missing</td><td>400</td><td>Input checks 2–3</td></tr>
       <tr><td class="id">12–13</td><td>No Idempotency-Key; key "short"</td><td>400</td><td>Input check 4</td></tr>
       <tr><td class="id">13b</td><td>Truncated JSON body</td><td>400</td><td>Input check 1</td></tr>
+      <tr><td class="id">13c</td><td>Key with spaces and angle brackets</td><td>400</td><td>Input check 4: only safe characters reach logs and the database</td></tr>
+      <tr><td class="id">13d</td><td>Amount 100 000 000 000 000 000</td><td>400</td><td>Input check 3: a 400, not a SQL overflow 500</td></tr>
+      <tr><td class="id">13e</td><td><code>Content-Type: text/plain</code></td><td>415</td><td>Input check 1</td></tr>
+      <tr><td class="id">13f</td><td>Response headers of a withdrawal</td><td><code>no-store</code></td><td>Payment responses are never cached</td></tr>
       <tr><td class="id">14–15</td><td>Look up the id from test 1; look up an unknown id</td><td>200, 404</td><td>Reconciliation route</td></tr>
       <tr><td class="id">E1</td><td>After a run, read the SQS test queue</td><td>3 distinct events</td><td>Tests 1, 7a, 7b each produced exactly one event</td></tr>
       <tr><td class="id">E2</td><td>Run with SNS failing, then fix the credentials</td><td>Withdrawals succeed; events sent later</td><td>An outage delays events, never withdrawals (observed)</td></tr>

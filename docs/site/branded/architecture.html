@@ -239,6 +239,11 @@ td.k { font-weight: 600; white-space: nowrap; }
 .glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); margin: 18px 0 8px; }
 .glance div { padding: 14px 16px; border-right: 1px solid var(--line); min-width: 0; }
 .glance div:last-child { border-right: 0; }
+.glance { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.glance div:nth-child(4n) { border-right: 0; }
+.glance div:nth-child(n+5) { border-top: 1px solid var(--line); }
+@media (max-width: 640px) { .glance { grid-template-columns: repeat(2, minmax(0, 1fr)); } .glance div:nth-child(2n) { border-right: 0; } .glance div:nth-child(n+3) { border-top: 1px solid var(--line); } }
+@media print { .glance { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; } }
 .glance b { display: block; font: 700 28px/1 var(--display); font-variant-numeric: tabular-nums; }
 .glance span { display: block; margin-top: 6px; font-size: 12.5px; color: var(--muted); line-height: 1.35; }
 .principles { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin: 16px 0; }
@@ -288,8 +293,8 @@ td.k { font-weight: 600; white-space: nowrap; }
   </div>
   <dl class="meta">
     <div><dt>Document</dt><dd class="mono">BWA-SAD-01</dd></div>
-    <div><dt>Version</dt><dd>1.0 · 29 Nov 2026</dd></div>
-    <div><dt>Status</dt><dd class="status">Built · tested on local SQL Server and Amazon RDS</dd></div>
+    <div><dt>Version</dt><dd>1.1 · 1 Dec 2026</dd></div>
+    <div><dt>Status</dt><dd class="status">Built · hardened · tested locally and on RDS</dd></div>
     <div><dt>Author</dt><dd>Siya</dd></div>
     <div><dt>Solution</dt><dd class="mono">BankWithdrawalAPI</dd></div>
     <div><dt>Structure</dt><dd>arc42 sections, C4 diagrams</dd></div>
@@ -302,7 +307,9 @@ td.k { font-weight: 600; white-space: nowrap; }
   <div><b>4</b><span>business rules, checked under a row lock</span></div>
   <div><b>1</b><span>background worker (outbox relay)</span></div>
   <div><b>3</b><span>AWS services: RDS, SNS, SQS</span></div>
-  <div><b>18</b><span>smoke-test checks, all passing</span></div>
+  <div><b>55</b><span>unit tests, all passing</span></div>
+  <div><b>22</b><span>smoke-test checks, all passing</span></div>
+  <div><b>0</b><span>analyzer warnings (SonarQube C# rules)</span></div>
 </div>
 
 <section id="context">
@@ -356,7 +363,7 @@ td.k { font-weight: 600; white-space: nowrap; }
   <p class="prose">Six rules shape every component. Later sections point back to them.</p>
   <div class="principles">
     <div class="principle"><span class="pid">P1</span><b>Money moves in one transaction</b><p>The debit, the audit row and the outbox event commit together or not at all. There is no state in which money moved without a record or an event.</p></div>
-    <div class="principle"><span class="pid">P2</span><b>The database is the last line of defence</b><p>A row lock serialises withdrawals on one account, and <code>CHECK (balance &gt;= 0)</code> and a unique idempotency key refuse what the code might miss.</p></div>
+    <div class="principle"><span class="pid">P2</span><b>The database is the last line of defence</b><p>A row lock serialises withdrawals on one account. The debit's own <code>WHERE balance &gt;= @amount</code>, <code>CHECK (balance &gt;= 0)</code> and a unique idempotency key refuse what the code might miss.</p></div>
     <div class="principle"><span class="pid">P3</span><b>Nobody waits on SNS</b><p>The request never calls AWS. Events leave through the outbox after commit, so an SNS outage delays events but never fails or slows a withdrawal.</p></div>
     <div class="principle"><span class="pid">P4</span><b>A retry is never a second debit</b><p>Every request carries an <code>Idempotency-Key</code>. The same key and body return the stored result; the same key with a different body is refused.</p></div>
     <div class="principle"><span class="pid">P5</span><b>Every attempt is written once</b><p>Completed and rejected attempts are stored with their reason and never updated, so "what happened to this withdrawal?" always has an answer.</p></div>
@@ -404,15 +411,17 @@ td.k { font-weight: 600; white-space: nowrap; }
   <div class="table-wrap"><table>
     <thead><tr><th>Container / component</th><th>Responsibility</th><th>Technology</th></tr></thead>
     <tbody>
-      <tr><td class="k">BankController</td><td>Routes <code>POST /api/bank/withdraw</code> and <code>GET /api/bank/withdrawals/{id}</code>; binds and validates input; maps results to 200, 201 and 422</td><td>ASP.NET Core MVC, <code>[ApiController]</code></td></tr>
+      <tr><td class="k">BankController</td><td>Routes <code>POST /api/bank/withdraw</code> and <code>GET /api/bank/withdrawals/{id}</code>; accepts JSON only, at most 4 KB; binds and validates input; maps results to 200, 201 and 422; marks every response <code>no-store</code></td><td>ASP.NET Core MVC, <code>[ApiController]</code></td></tr>
+      <tr><td class="k">Security headers</td><td>Inline middleware: <code>nosniff</code>, <code>X-Frame-Options: DENY</code>, a deny-all CSP and <code>no-referrer</code> on every response; HSTS outside Development; no <code>Server</code> header</td><td>ASP.NET Core middleware, Kestrel options</td></tr>
       <tr><td class="k">DomainExceptionHandler</td><td>Maps unknown account to 404, idempotency conflict to 409, bad requests to 400, all as ProblemDetails</td><td><code>IExceptionHandler</code>, RFC 9457</td></tr>
       <tr><td class="k">WithdrawalService</td><td>The workflow: replay check, row lock, daily total, policy, debit, audit row, outbox row, commit</td><td>C#, one <code>DbTransaction</code></td></tr>
       <tr><td class="k">WithdrawalPolicy</td><td>Four business rules in a fixed order; returns the first rejection reason</td><td>Pure static function</td></tr>
-      <tr><td class="k">Repositories</td><td>Ten hand-written SQL statements: lock, debit with <code>OUTPUT</code>, inserts, lookups, outbox claim with <code>READPAST</code></td><td>Dapper 2.1 on Microsoft.Data.SqlClient</td></tr>
+      <tr><td class="k">Repositories</td><td>Ten hand-written SQL statements behind <code>IAccountRepository</code>, <code>IWithdrawalRepository</code> and <code>IOutboxRepository</code>: lock, a debit guarded by <code>balance &gt;= @amount</code> with <code>OUTPUT</code>, inserts, lookups, outbox claim with <code>READPAST</code>. Columns are aliased so Dapper maps rows by constructor</td><td>Dapper 2.1 on Microsoft.Data.SqlClient</td></tr>
       <tr><td class="k">OutboxRelay</td><td>Polls the outbox, publishes, marks rows sent or failed, backs off exponentially with jitter</td><td><code>BackgroundService</code>, <code>TimeProvider</code></td></tr>
       <tr><td class="k">SnsEventPublisher</td><td>Sends the event JSON with an <code>eventType</code> attribute; FIFO group and de-duplication ids when configured</td><td>AWS SDK for .NET v4</td></tr>
       <tr><td class="k">Database <code>Bank</code></td><td>Accounts, the audit trail and idempotency store (<code>withdrawals</code>), and pending events (<code>outbox</code>)</td><td>SQL Server 2019+; Amazon RDS for SQL Server</td></tr>
-      <tr><td class="k">Observability</td><td>Request metrics and traces, plus four business counters on meter <code>Bank.Withdrawals</code></td><td>OpenTelemetry, OTLP exporter</td></tr>
+      <tr><td class="k">Observability</td><td>Request metrics and traces, four business counters on meter <code>Bank.Withdrawals</code>, and six log messages with fixed event ids 1000–1103. Balances and request bodies are never logged</td><td>OpenTelemetry, OTLP exporter, <code>[LoggerMessage]</code> source generation</td></tr>
+      <tr><td class="k">Build quality gate</td><td>Every project builds with the SonarQube C# rules and the .NET <code>latest-recommended</code> analyzers; any warning fails the build</td><td><code>SonarAnalyzer.CSharp</code>, <code>Directory.Build.props</code></td></tr>
     </tbody>
   </table></div>
 </section>
@@ -424,8 +433,8 @@ td.k { font-weight: 600; white-space: nowrap; }
     <thead><tr><th>Entry point</th><th>Before the handler · sync</th><th>Inside one transaction</th><th>After commit · async</th></tr></thead>
     <tbody>
       <tr><td class="k">POST /api/bank/withdraw</td>
-        <td><span class="step"><span class="chip c-sec">ApiController</span><small>JSON body, accountId ≥ 1, amount &gt; 0 with ≤ 2 decimals, Idempotency-Key 8–64 chars → 400</small></span><span class="step"><span class="chip c-sec">DomainExceptionHandler</span><small>wraps the call: not found → 404, conflict → 409</small></span></td>
-        <td><span class="step"><span class="chip c-core">FindByIdempotencyKey</span><small>seen: same body → 200 replay, different → 409</small></span><span class="step"><span class="chip c-core">GetForUpdate</span><small>SELECT … WITH (UPDLOCK, ROWLOCK) · none → 404</small></span><span class="step"><span class="chip c-core">SumCompletedSince</span><small>completed today, from 00:00 Africa/Johannesburg</small></span><span class="step"><span class="chip c-core">WithdrawalPolicy</span><small>status → per-transaction → daily → funds · fail → audit row, 422</small></span><span class="step"><span class="chip c-core">Debit · Insert · Append</span><small>UPDATE … OUTPUT inserted.balance; withdrawals row; outbox row; COMMIT → 201</small></span></td>
+        <td><span class="step"><span class="chip c-sec">Request limits</span><small>Content-Type not JSON → 415; body over 4 KB → 413</small></span><span class="step"><span class="chip c-sec">ApiController</span><small>JSON body, accountId ≥ 1, amount &gt; 0 with ≤ 2 decimals and within DECIMAL(19,2), Idempotency-Key 8–64 chars of A–Z a–z 0–9 . _ : - → 400</small></span><span class="step"><span class="chip c-sec">DomainExceptionHandler</span><small>wraps the call: not found → 404, conflict → 409</small></span></td>
+        <td><span class="step"><span class="chip c-core">FindByIdempotencyKey</span><small>seen: same body → 200 replay, different → 409</small></span><span class="step"><span class="chip c-core">GetForUpdate</span><small>SELECT … WITH (UPDLOCK, ROWLOCK) · none → 404</small></span><span class="step"><span class="chip c-core">SumCompletedSince</span><small>completed today, from 00:00 Africa/Johannesburg</small></span><span class="step"><span class="chip c-core">WithdrawalPolicy</span><small>status → per-transaction → daily → funds · fail → audit row, 422</small></span><span class="step"><span class="chip c-core">Debit · Insert · Append</span><small>UPDATE … OUTPUT inserted.balance WHERE balance &gt;= @amount; withdrawals row; outbox row; COMMIT (not cancellable once the writes succeed) → 201</small></span></td>
         <td><span class="step"><span class="chip c-flow">OutboxRelay</span><small>publishes the event ≈ 1–2 s later (measured 1.8–2.3 s)</small></span><span class="step"><span class="chip c-flow">WithdrawalMetrics</span><small>bank.withdrawals{outcome}, bank.withdrawals.replayed</small></span></td></tr>
       <tr><td class="k">GET /api/bank/withdrawals/{id}</td>
         <td><span class="step"><span class="chip c-sec">Route constraint</span><small>{id:guid}; anything else → 404</small></span></td>
@@ -436,7 +445,7 @@ td.k { font-weight: 600; white-space: nowrap; }
         <td><span class="step"><span class="chip c-flow">LockNextBatch</span><small>TOP 50 … WITH (UPDLOCK, READPAST, ROWLOCK) WHERE published_at IS NULL</small></span><span class="step"><span class="chip c-flow">Publish → Mark</span><small>published_at set, or attempts + 1 and last_error; first failure stops the batch</small></span></td>
         <td><span class="step"><span class="chip c-flow">bank.outbox.*</span><small>published / publish_failures counters; warning log with next delay</small></span></td></tr>
       <tr><td class="k">Startup</td>
-        <td><span class="step"><span class="chip c-plain">ValidateOnStart</span><small>limits, topic ARN, outbox options; missing ConnectionStrings:Bank stops the app</small></span></td>
+        <td><span class="step"><span class="chip c-plain">ValidateOnStart</span><small>limits (and per-transaction ≤ daily), topic ARN, outbox options; missing ConnectionStrings:Bank stops the app</small></span></td>
         <td class="empty">–</td><td class="empty">–</td></tr>
       <tr><td class="k">GET /health</td><td class="empty">–</td><td class="empty">– (does not check the database; see R5)</td><td class="empty">–</td></tr>
     </tbody>
@@ -585,10 +594,10 @@ td.k { font-weight: 600; white-space: nowrap; }
       <svg viewBox="0 0 960 230" role="img" aria-label="Every withdrawal passes input validation, the idempotency check, the row lock with the business policy, and database constraints before it commits; each gate can refuse it.">
         <defs><marker id="a7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
         <rect class="n-plain" x="10" y="40" width="125" height="86" rx="6"/><text class="t" x="22" y="64">Any request</text><text class="s" x="22" y="84">POST withdraw</text><text class="s" x="22" y="100">JSON + header</text>
-        <rect class="n-sec" x="165" y="30" width="160" height="106" rx="6"/><text class="cap" x="177" y="50" style="fill: var(--sec)">GATE 1</text><text class="t" x="177" y="70">Input validation</text><text class="s" x="177" y="90">[ApiController]</text><text class="s" x="177" y="106">fails → 400</text>
+        <rect class="n-sec" x="165" y="30" width="160" height="106" rx="6"/><text class="cap" x="177" y="50" style="fill: var(--sec)">GATE 1</text><text class="t" x="177" y="70">Input validation</text><text class="s" x="177" y="90">[ApiController] · 4 KB</text><text class="s" x="177" y="106">fails → 400 / 413 / 415</text>
         <rect class="n-sec" x="355" y="30" width="160" height="106" rx="6"/><text class="cap" x="367" y="50" style="fill: var(--sec)">GATE 2</text><text class="t" x="367" y="70">Idempotency key</text><text class="s" x="367" y="90">same body → 200 replay</text><text class="s" x="367" y="106">other body → 409</text>
         <rect class="n-sec" x="545" y="30" width="160" height="106" rx="6"/><text class="cap" x="557" y="50" style="fill: var(--sec)">GATE 3</text><text class="t" x="557" y="70">Row lock + policy</text><text class="s" x="557" y="90">no account → 404</text><text class="s" x="557" y="106">rule fails → 422</text>
-        <rect class="n-sec" x="735" y="30" width="160" height="106" rx="6"/><text class="cap" x="747" y="50" style="fill: var(--sec)">GATE 4</text><text class="t" x="747" y="70">DB constraints</text><text class="s" x="747" y="90">balance ≥ 0 · unique key</text><text class="s" x="747" y="106">violation → rollback</text>
+        <rect class="n-sec" x="735" y="30" width="160" height="106" rx="6"/><text class="cap" x="747" y="50" style="fill: var(--sec)">GATE 4</text><text class="t" x="747" y="70">DB constraints</text><text class="s" x="747" y="90">guarded debit · unique key</text><text class="s" x="747" y="106">violation → rollback</text>
         <line class="l" x1="135" y1="83" x2="163" y2="83" marker-end="url(#a7)"/><line class="l" x1="325" y1="83" x2="353" y2="83" marker-end="url(#a7)"/><line class="l" x1="515" y1="83" x2="543" y2="83" marker-end="url(#a7)"/><line class="l" x1="705" y1="83" x2="733" y2="83" marker-end="url(#a7)"/><line class="l" x1="895" y1="83" x2="950" y2="83" marker-end="url(#a7)"/>
         <text class="e-strong" x="922" y="70" text-anchor="middle">commit</text>
         <line class="l-sec" x1="245" y1="136" x2="245" y2="180" marker-end="url(#a7)"/><line class="l-sec" x1="435" y1="136" x2="435" y2="180" marker-end="url(#a7)"/><line class="l-sec" x1="625" y1="136" x2="625" y2="180" marker-end="url(#a7)"/><line class="l-sec" x1="815" y1="136" x2="815" y2="180" marker-end="url(#a7)"/>
@@ -608,7 +617,12 @@ td.k { font-weight: 600; white-space: nowrap; }
       <tr><td class="k">Audit log</td><td>One <code>withdrawals</code> row per attempt, written once, with reason and balance after</td><td>Disputes, reconciliation and fraud analysis (P5)</td></tr>
       <tr><td class="k">Errors as ProblemDetails</td><td>RFC 9457 bodies for 400/404/409/422 with a <code>reason</code> code; no stack traces</td><td>Clients branch on status and reason, not on text</td></tr>
       <tr><td class="k">No secrets in the solution</td><td>Connection strings in user secrets (dev) or Secrets Manager (target); AWS credentials from the profile or IAM role</td><td>The repository can be shared without leaking credentials</td></tr>
-      <tr><td class="k">Fail fast on configuration</td><td><code>ValidateDataAnnotations().ValidateOnStart()</code> on limits, events and outbox options</td><td>A wrong value stops startup instead of failing a customer (P6)</td></tr>
+      <tr><td class="k">Fail fast on configuration</td><td><code>ValidateDataAnnotations().ValidateOnStart()</code> on limits, events and outbox options, plus a cross-check that the per-transaction limit does not exceed the daily limit</td><td>A wrong value stops startup instead of failing a customer (P6)</td></tr>
+      <tr><td class="k">Guarded debit</td><td>The <code>UPDATE</code> repeats <code>balance &gt;= @amount</code>; if no row changes, the debit throws and the transaction rolls back</td><td>A second guard inside the statement itself, next to the CHECK constraint (P2)</td></tr>
+      <tr><td class="k">Unambiguous commit</td><td>Once every write has succeeded, <code>CommitAsync(CancellationToken.None)</code>; the client recovers the result with the same key or the lookup route</td><td>A client disconnecting mid-commit cannot leave the outcome unknown</td></tr>
+      <tr><td class="k">Safe input at the edge</td><td>Key limited to <code>A–Z a–z 0–9 . _ : -</code> (regex with a 100 ms timeout); amount capped at the DECIMAL(19,2) maximum; JSON only; body ≤ 4 KB</td><td>Keeps control characters and markup out of logs and the database; an oversized amount gets 400, not a SQL overflow 500</td></tr>
+      <tr><td class="k">No caching, hardened headers</td><td><code>Cache-Control: no-store</code> on the controller; <code>nosniff</code>, <code>DENY</code>, deny-all CSP, <code>no-referrer</code>; HSTS outside Development; no <code>Server</code> header</td><td>Payment data is never stored by browsers or proxies, and the API gives away nothing about its stack</td></tr>
+      <tr><td class="k">Static analysis gate</td><td><code>SonarAnalyzer.CSharp</code> and .NET analyzers in every build, warnings as errors</td><td>SonarQube, the IDE and the build agree; a new issue cannot be merged unnoticed</td></tr>
     </tbody>
   </table></div>
 </section>
@@ -646,25 +660,35 @@ td.k { font-weight: 600; white-space: nowrap; }
       <dt>Decision</dt><dd>Sum completed withdrawals since 00:00 in <code>Africa/Johannesburg</code> (configurable), computed with an injected <code>TimeProvider</code>.</dd>
       <dt>Rejected</dt><dd>Calendar day in UTC; a rolling 24-hour window.</dd>
       <dt>Consequence</dt><dd>Matches what customers expect; the clock is replaceable in tests. Multi-country use would need the zone per account or product.</dd></dl></article>
+    <article class="adr"><span class="aid">AD-07</span><h3>SonarQube rules run in every build and fail it on any issue</h3>
+      <dl><dt>Context</dt><dd>The code must stay clean in SonarQube. A server scan only reports after the fact, and the IDE extension only warns the person who has it installed.</dd>
+      <dt>Decision</dt><dd><code>SonarAnalyzer.CSharp</code> and <code>AnalysisLevel=latest-recommended</code> in <code>Directory.Build.props</code> for every project, with <code>TreatWarningsAsErrors</code>. Issues are fixed, not suppressed. For example, S2325 was answered with repository interfaces rather than static methods.</dd>
+      <dt>Rejected</dt><dd>Relying on a SonarQube server scan in CI alone; suppressing rules that were inconvenient.</dd>
+      <dt>Consequence</dt><dd>The first build reported 25 issues, all now fixed. New code fails locally before review. Costs: a slightly slower build, and analyzer updates can introduce new rules that need fixing.</dd></dl></article>
   </div>
 </section>
 
 <section id="quality">
   <h2><span class="num">9</span>Quality scenarios<span class="ref">arc42 §10</span></h2>
-  <p class="prose">Test numbers refer to <code>tests/smoke-test.sh</code>, which ran 18/18 against local SQL Server and against Amazon RDS on 29 Nov 2026.</p>
+  <p class="prose">Test numbers refer to <code>tests/smoke-test.sh</code>. It ran 18/18 against local SQL Server and Amazon RDS on 29 Nov 2026, and the extended suite ran 22/22 against local SQL Server on 1 Dec 2026. Unit test classes are in <code>tests/BankWithdrawalAPI.Tests</code> (55 tests).</p>
   <div class="table-wrap"><table>
     <thead><tr><th>Quality</th><th>Stimulus</th><th>Response</th><th>Evidence</th></tr></thead>
     <tbody>
       <tr><td class="k">Integrity</td><td>Client retries a withdrawal after a timeout</td><td>Same result returned with 200; balance debited once</td><td><span class="chip c-plain">test 2</span> <span class="chip c-plain">balance 9 899.50</span></td></tr>
       <tr><td class="k">Integrity</td><td>Same key reused for a different amount</td><td>409, nothing written</td><td><span class="chip c-plain">test 3</span></td></tr>
       <tr><td class="k">Integrity</td><td>Two withdrawals on one account at the same moment</td><td>Second waits for the lock and sees the first's debit; balance never negative</td><td><span class="chip c-warn">design + CHECK constraint; no concurrency test yet (R3)</span></td></tr>
-      <tr><td class="k">Correctness</td><td>Amount over the per-transaction limit; limit reached for the day</td><td>422 <code>ExceedsPerTransactionLimit</code>; 422 <code>ExceedsDailyLimit</code> on the next 0.01</td><td><span class="chip c-plain">tests 6, 7a–c</span></td></tr>
+      <tr><td class="k">Correctness</td><td>Amount over the per-transaction limit; limit reached for the day</td><td>422 <code>ExceedsPerTransactionLimit</code>; 422 <code>ExceedsDailyLimit</code> on the next 0.01</td><td><span class="chip c-plain">tests 6, 7a–c</span> <span class="chip c-ok">WithdrawalPolicyTests</span></td></tr>
+      <tr><td class="k">Correctness</td><td>Each rule at its exact boundary and one cent past it; rules in order</td><td>Exact balance and exact limits allowed; one cent more refused with the right reason</td><td><span class="chip c-ok">WithdrawalPolicyTests (12)</span></td></tr>
+      <tr><td class="k">Correctness</td><td>A withdrawal just after midnight UTC, or just before midnight SAST</td><td>Counted in the correct business day</td><td><span class="chip c-ok">BusinessDayTests</span></td></tr>
       <tr><td class="k">Availability</td><td>SNS rejects every publish (invalid credentials)</td><td>Withdrawals still succeed; events wait in <code>outbox</code></td><td><span class="chip c-ok">observed: 18/18 with every publish failing</span></td></tr>
       <tr><td class="k">Recoverability</td><td>Credentials fixed while events are waiting</td><td>Waiting events published on the next cycle, no manual step</td><td><span class="chip c-ok">observed: 3 stuck rows sent at 18:51:24</span></td></tr>
       <tr><td class="k">Resilience</td><td>SNS keeps failing</td><td>Relay backs off instead of retrying every second</td><td><span class="chip c-ok">observed: waits 20 s → 45 s → 1 min 41 s</span></td></tr>
       <tr><td class="k">Latency of events</td><td>A withdrawal commits</td><td>Event in SQS within a few seconds</td><td><span class="chip c-ok">measured 1.8–2.3 s</span></td></tr>
       <tr><td class="k">Portability</td><td>Database moved from local SQL Server to RDS</td><td>No code change; one user secret</td><td><span class="chip c-ok">18/18 on both</span></td></tr>
-      <tr><td class="k">Robustness</td><td>Malformed or invalid input</td><td>400 ValidationProblemDetails, nothing stored</td><td><span class="chip c-plain">tests 9–13b</span></td></tr>
+      <tr><td class="k">Robustness</td><td>Malformed or invalid input</td><td>400 ValidationProblemDetails, nothing stored</td><td><span class="chip c-plain">tests 9–13b</span> <span class="chip c-ok">RequestValidationTests</span></td></tr>
+      <tr><td class="k">Security</td><td>Key with spaces, markup or CR/LF; amount above DECIMAL(19,2); non-JSON body</td><td>400, 400 and 415 before any database work</td><td><span class="chip c-plain">tests 13c–e</span> <span class="chip c-ok">RequestValidationTests</span></td></tr>
+      <tr><td class="k">Confidentiality</td><td>A payment response passes a proxy or browser cache</td><td><code>Cache-Control: no-store</code>; the balance is never in the response</td><td><span class="chip c-plain">test 13f</span> <span class="chip c-ok">DomainTests</span></td></tr>
+      <tr><td class="k">Maintainability</td><td>A change introduces a SonarQube issue</td><td>The build fails locally before review</td><td><span class="chip c-ok">0 warnings, 0 errors (1 Dec 2026)</span></td></tr>
     </tbody>
   </table></div>
 </section>
@@ -676,7 +700,7 @@ td.k { font-weight: 600; white-space: nowrap; }
     <tbody>
       <tr><td class="id">R1</td><td>No authentication or account-ownership check: any caller can debit any account</td><td><span class="chip c-sec">high</span></td><td>Out of scope per the brief. Before production: API gateway or JWT bearer authentication, and an ownership check as a fifth gate</td></tr>
       <tr><td class="id">R2</td><td>Test RDS instance is publicly reachable and the app uses the master login</td><td><span class="chip c-warn">medium</span></td><td>Restricted to one IP; for anything beyond testing: private subnet, dedicated least-privilege login, password in Secrets Manager</td></tr>
-      <tr><td class="id">R3</td><td>No automated unit or concurrency tests, no CI pipeline; the smoke test is run by hand</td><td><span class="chip c-warn">medium</span></td><td>Unit tests for <code>WithdrawalPolicy</code> and <code>OutboxBackoff</code> (both pure); a parallel-withdrawal integration test; run all in CI on every change</td></tr>
+      <tr><td class="id">R3</td><td>Unit tests cover the pure logic only (55 tests). There are no concurrency or SQL integration tests and no CI pipeline, and the smoke test is run by hand</td><td><span class="chip c-warn">medium</span></td><td>Done: unit tests for the policy, validation, backoff, event contract and business day. Next: a parallel-withdrawal integration test (Testcontainers with SQL Server), then build, analyzers and tests in CI on every push</td></tr>
       <tr><td class="id">R4</td><td>A message that always fails blocks the outbox behind it (no dead-letter state)</td><td><span class="chip c-warn">medium</span></td><td>Mark rows past N attempts as dead and alert; alarm on unsent rows older than N seconds</td></tr>
       <tr><td class="id">R5</td><td><code>/health</code> reports Healthy even when the database is unreachable</td><td><span class="chip c-plain">low</span></td><td>Add a SQL Server health check (readiness) separate from liveness</td></tr>
       <tr><td class="id">R6</td><td>Balance is a single mutable column, not a ledger</td><td><span class="chip c-warn">medium</span></td><td>Double-entry ledger entries with a derived balance; holds for available vs ledger balance</td></tr>
