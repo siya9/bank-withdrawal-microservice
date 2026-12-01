@@ -2,4 +2,7 @@
   <Folder Name="/Microservices/">
     <Project Path="BankWithdrawalAPI/BankWithdrawalAPI.csproj" />
   </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="tests/BankWithdrawalAPI.Tests/BankWithdrawalAPI.Tests.csproj" />
+  </Folder>
 </Solution>

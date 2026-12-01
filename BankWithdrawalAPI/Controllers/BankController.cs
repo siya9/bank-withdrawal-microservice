@@ -12,19 +12,32 @@ namespace Bank.Withdrawals.Controllers;
 /// </summary>
 [Route("api/[controller]")]
 [ApiController]
-public sealed class BankController(WithdrawalService service, WithdrawalRepository withdrawals) : ControllerBase
+[Produces("application/json")]
+// Payment responses must never be stored by browsers or intermediaries.
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+public sealed class BankController(WithdrawalService service, IWithdrawalRepository withdrawals) : ControllerBase
 {
+    /// <summary>A withdrawal request is two small fields; anything larger is rejected before parsing.</summary>
+    private const long MaxRequestBodyBytes = 4 * 1024;
+
     [HttpPost("withdraw")]
+    [Consumes("application/json")]
+    [RequestSizeLimit(MaxRequestBodyBytes)]
     [ProducesResponseType<WithdrawalResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<WithdrawalResponse>(StatusCodes.Status200OK)]          // idempotent replay
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]         // unknown account
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]         // key reused for different request
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status413PayloadTooLarge)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)] // business rule rejected it
     public async Task<IActionResult> Withdraw(
         WithdrawalRequest request,
-        [FromHeader(Name = "Idempotency-Key")]
-        [Required, StringLength(64, MinimumLength = 8)]
+        [FromHeader(Name = IdempotencyKey.HeaderName)]
+        [Required]
+        [StringLength(IdempotencyKey.MaxLength, MinimumLength = IdempotencyKey.MinLength)]
+        [RegularExpression(IdempotencyKey.Pattern,
+            ErrorMessage = IdempotencyKey.PatternErrorMessage,
+            MatchTimeoutInMilliseconds = IdempotencyKey.MatchTimeoutMilliseconds)]
         string idempotencyKey,
         CancellationToken ct)
     {
@@ -40,12 +53,15 @@ public sealed class BankController(WithdrawalService service, WithdrawalReposito
                 : CreatedAtAction(nameof(GetWithdrawal), new { id = withdrawal.Id }, body);
         }
 
+        // A rejected record always carries a reason (enforced by chk_withdrawals_reason in the database).
+        var reason = withdrawal.RejectionReason
+                     ?? throw new InvalidOperationException($"Rejected withdrawal {withdrawal.Id} has no rejection reason.");
         var problem = ProblemDetailsFactory.CreateProblemDetails(
             HttpContext,
             statusCode: StatusCodes.Status422UnprocessableEntity,
             title: "Withdrawal rejected",
-            detail: Describe(withdrawal.RejectionReason!.Value));
-        problem.Extensions["reason"] = withdrawal.RejectionReason.ToString();
+            detail: Describe(reason));
+        problem.Extensions["reason"] = reason.ToString();
         problem.Extensions["withdrawalId"] = withdrawal.Id;
         return UnprocessableEntity(problem);
     }
@@ -59,7 +75,7 @@ public sealed class BankController(WithdrawalService service, WithdrawalReposito
             ? Ok(WithdrawalResponse.From(w))
             : Problem(statusCode: StatusCodes.Status404NotFound, title: "Withdrawal not found");
 
-    private static string Describe(RejectionReason reason) => reason switch
+    internal static string Describe(RejectionReason reason) => reason switch
     {
         RejectionReason.InsufficientFunds => "Insufficient funds for withdrawal.",
         RejectionReason.AccountNotActive => "The account is not active.",

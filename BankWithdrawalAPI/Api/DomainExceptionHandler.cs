@@ -6,7 +6,7 @@ namespace Bank.Withdrawals.Api;
 /// <summary>Maps known domain exceptions to RFC 9457 ProblemDetails responses.</summary>
 public sealed class DomainExceptionHandler(IProblemDetailsService problemDetails) : IExceptionHandler
 {
-    public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken ct)
+    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
         var (status, title) = exception switch
         {
@@ -21,10 +21,10 @@ public sealed class DomainExceptionHandler(IProblemDetailsService problemDetails
         if (status == 0)
             return false; // let the default handler return a generic 500 without internals
 
-        context.Response.StatusCode = status;
+        httpContext.Response.StatusCode = status;
         return await problemDetails.TryWriteAsync(new ProblemDetailsContext
         {
-            HttpContext = context,
+            HttpContext = httpContext,
             Exception = exception,
             ProblemDetails = { Status = status, Title = title, Detail = exception.Message }
         });

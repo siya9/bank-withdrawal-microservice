@@ -13,9 +13,10 @@ Setup, configuration and AWS RDS are covered in [02-setup-configuration-and-depl
 ```
 BankMicroServiceSolution/
 ├── BankMicroServiceSolution.slnx        Solution file (open this in Visual Studio – not the folder)
+├── Directory.Build.props                Shared build settings: net10.0, nullable, SonarAnalyzer + .NET analyzers, warnings as errors
 │
 ├── BankWithdrawalAPI/                   The microservice (Web API project)
-│   ├── BankWithdrawalAPI.csproj         Packages, RootNamespace, UserSecretsId
+│   ├── BankWithdrawalAPI.csproj         Packages, RootNamespace, UserSecretsId, InternalsVisibleTo for tests
 │   ├── Program.cs                       Composition root: DI, options, middleware, MapControllers
 │   ├── BankWithdrawalAPI.http           Ready-made requests for the VS / VS Code HTTP client
 │   ├── appsettings.json                 Default config (connection string, limits, SNS, outbox)
@@ -26,19 +27,20 @@ BankMicroServiceSolution/
 │   ├── Controllers/
 │   │   └── BankController.cs            HTTP endpoints: POST withdraw, GET withdrawal by id
 │   ├── Api/
-│   │   ├── Contracts.cs                 WithdrawalRequest / WithdrawalResponse + [MoneyAmount] validation
+│   │   ├── Contracts.cs                 WithdrawalRequest / WithdrawalResponse, [MoneyAmount], Idempotency-Key rules
 │   │   └── DomainExceptionHandler.cs    Maps domain exceptions to ProblemDetails (404, 409, 400)
 │   ├── Domain/
 │   │   ├── Model.cs                     Records, enums and domain exceptions
 │   │   ├── WithdrawalPolicy.cs          Pure business rules (status, limits, funds)
-│   │   └── WithdrawalService.cs         The withdrawal workflow inside one DB transaction
+│   │   └── WithdrawalService.cs         The withdrawal workflow inside one DB transaction; BusinessDay (SAST day start)
 │   ├── Persistence/
 │   │   ├── SqlConnectionFactory.cs      Opens pooled SqlConnections from ConnectionStrings:Bank
-│   │   ├── AccountRepository.cs         Row-locked account read, debit
-│   │   ├── WithdrawalRepository.cs      Audit rows, idempotency lookup, daily total
-│   │   └── OutboxRepository.cs          Transactional outbox: append, claim batch, mark sent/failed
+│   │   ├── AccountRepository.cs         IAccountRepository: row-locked account read, guarded debit
+│   │   ├── WithdrawalRepository.cs      IWithdrawalRepository: audit rows, idempotency lookup, daily total
+│   │   └── OutboxRepository.cs          IOutboxRepository: append, claim batch, mark sent/failed
 │   ├── Events/
 │   │   ├── Events.cs                    WithdrawalCompletedEvent, OutboxMessage, IEventPublisher
+│   │   ├── Log.cs                       Source-generated log messages with stable event ids (1000–1103)
 │   │   ├── OutboxRelay.cs               Background service: outbox → SNS
 │   │   ├── OutboxBackoff.cs             Exponential backoff while publishing fails
 │   │   ├── SnsEventPublisher.cs         IEventPublisher implementation for Amazon SNS
@@ -53,7 +55,8 @@ BankMicroServiceSolution/
 │       └── seed.sql                          LOCAL ONLY: wipes data, inserts 4 test accounts
 │
 └── tests/
-    └── smoke-test.sh                    18 curl checks against a running API
+    ├── BankWithdrawalAPI.Tests/         xUnit unit tests (55): policy, validation, backoff, event contract, business day
+    └── smoke-test.sh                    22 curl checks against a running API
 ```
 
 ### Layers and dependencies
@@ -96,8 +99,10 @@ All errors use [RFC 9457 ProblemDetails](https://www.rfc-editor.org/rfc/rfc9457)
 
 | Header | Required | Rules |
 |---|---|---|
-| `Content-Type` | yes | `application/json` |
-| `Idempotency-Key` | yes | 8–64 characters, unique per intended withdrawal. Send the same key again when retrying. |
+| `Content-Type` | yes | `application/json` (anything else returns 415) |
+| `Idempotency-Key` | yes | 8–64 characters from `A–Z a–z 0–9 . _ : -` (a UUID works), unique per intended withdrawal. Send the same key again when retrying. |
+
+The request body may be at most 4 KB. Every response from this endpoint carries `Cache-Control: no-store`, so payment data is never cached by browsers or proxies.
 
 **Body**
 
@@ -108,7 +113,7 @@ All errors use [RFC 9457 ProblemDetails](https://www.rfc-editor.org/rfc/rfc9457)
 | Field | Type | Rules |
 |---|---|---|
 | `accountId` | integer | Required, ≥ 1 |
-| `amount` | number | Required, > 0, at most 2 decimal places |
+| `amount` | number | Required, > 0, at most 2 decimal places, at most 99 999 999 999 999 999.99 (the DECIMAL(19, 2) column limit) |
 
 **Responses**
 
@@ -119,6 +124,8 @@ All errors use [RFC 9457 ProblemDetails](https://www.rfc-editor.org/rfc/rfc9457)
 | `400 Bad Request` | Missing/invalid field, missing or bad header, malformed JSON | `ValidationProblemDetails` with an `errors` map |
 | `404 Not Found` | Account does not exist | ProblemDetails, title `Account not found` |
 | `409 Conflict` | `Idempotency-Key` already used for a different account or amount | ProblemDetails, title `Idempotency key conflict` |
+| `413 Payload Too Large` | Body larger than 4 KB | ProblemDetails |
+| `415 Unsupported Media Type` | `Content-Type` is not `application/json` | ProblemDetails |
 | `422 Unprocessable Entity` | A business rule rejected the withdrawal | ProblemDetails with `reason` and `withdrawalId` |
 
 **Example – success (201)**

@@ -35,6 +35,20 @@ check "11. missing amount"                          400 "va-$RUN-0003" '{"accoun
 check "12. missing Idempotency-Key header"          400 -              '{"accountId":1,"amount":10}'
 check "13. key too short"                           400 "short"        '{"accountId":1,"amount":10}'
 check "13b. malformed JSON body"                    400 "mj-$RUN-0001" '{"accountId":1,"amount":'
+check "13c. unsafe characters in key"               400 "bad key <$RUN>" '{"accountId":1,"amount":10}'
+check "13d. amount larger than DECIMAL(19,2)"       400 "big-$RUN-0001" '{"accountId":1,"amount":100000000000000000}'
+
+# Wrong content type is refused before the body is read
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/bank/withdraw" \
+       -H 'Content-Type: text/plain' -H "Idempotency-Key: ct-$RUN-0001" -d 'accountId=1&amount=10')
+[ "$code" = 415 ] && { pass=$((pass+1)); r=PASS; } || { fail=$((fail+1)); r=FAIL; }
+printf '%-4s %-45s expected 415 got %s\n' "$r" "13e. non-JSON content type" "$code"
+
+# Payment responses must not be cached
+cc=$(curl -s -D - -o /dev/null -X POST "$BASE/api/bank/withdraw" -H 'Content-Type: application/json' \
+     -H "Idempotency-Key: ok-$RUN-0001" -d '{"accountId":1,"amount":100.50}' | grep -i '^cache-control:' | tr -d '\r')
+echo "$cc" | grep -qi 'no-store' && { pass=$((pass+1)); r=PASS; } || { fail=$((fail+1)); r=FAIL; }
+printf '%-4s %-45s expected no-store got "%s"\n' "$r" "13f. Cache-Control on payment response" "$cc"
 
 # Lookup endpoint
 code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/bank/withdrawals/$WID")

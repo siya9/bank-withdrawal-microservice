@@ -11,7 +11,7 @@ namespace Bank.Withdrawals.Events;
 /// </summary>
 public sealed class OutboxRelay(
     SqlConnectionFactory connections,
-    OutboxRepository outbox,
+    IOutboxRepository outbox,
     IEventPublisher publisher,
     IOptions<OutboxOptions> options,
     TimeProvider time,
@@ -34,7 +34,7 @@ public sealed class OutboxRelay(
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
                 // Database down, etc. Never let one bad cycle kill the relay; back off and retry.
-                logger.LogError(ex, "Outbox relay cycle failed");
+                logger.OutboxCycleFailed(ex);
                 succeeded = false;
             }
 
@@ -43,7 +43,7 @@ public sealed class OutboxRelay(
             if (succeeded)
             {
                 if (consecutiveFailures > 0)
-                    logger.LogInformation("Outbox relay recovered after {Failures} failed cycle(s)", consecutiveFailures);
+                    logger.OutboxRecovered(consecutiveFailures);
                 consecutiveFailures = 0;
             }
             else
@@ -51,12 +51,12 @@ public sealed class OutboxRelay(
                 consecutiveFailures++;
             }
 
-            var delay = OutboxBackoff.NextDelay(
-                consecutiveFailures, _options.PollInterval, _options.MaxRetryDelay, Random.Shared.NextDouble());
+            // Random.Shared is only used for retry jitter, never for anything security-related.
+            var jitter = Random.Shared.NextDouble();
+            var delay = OutboxBackoff.NextDelay(consecutiveFailures, _options.PollInterval, _options.MaxRetryDelay, jitter);
 
             if (consecutiveFailures > 0)
-                logger.LogWarning("Outbox relay retrying in {Delay} ({Failures} failed cycle(s) in a row)",
-                    delay, consecutiveFailures);
+                logger.OutboxRetrying(delay, consecutiveFailures);
 
             try
             {
@@ -90,7 +90,7 @@ public sealed class OutboxRelay(
             {
                 await outbox.MarkFailedAsync(message.Id, ex.Message, tx, ct);
                 metrics.EventPublishFailed();
-                logger.LogWarning(ex, "Publishing outbox message {OutboxId} ({EventId}) failed", message.Id, message.EventId);
+                logger.OutboxPublishFailed(ex, message.Id, message.EventId);
                 succeeded = false;
                 // Stop here so later events are not sent ahead of this one (keeps per-account order).
                 break;

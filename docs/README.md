@@ -4,7 +4,7 @@
 
 **What this is:** the withdrawal service from `solution-dotnet`, repackaged in the layout of `DemoMicroServiceSolution` (one Web API project under a `/Microservices/` solution folder), with a controller instead of Minimal API endpoints, and set up to run against Amazon RDS. The business logic, SQL and events are unchanged. Docker support was added and later removed (see §10); the API runs directly on the machine.
 
-**Status:** builds with 0 warnings / 0 errors. End-to-end tested against a local SQL Server and real AWS SNS + SQS: all 18 smoke-test checks pass, and every completed withdrawal's event arrived in SQS (see §9.6). Also tested against **Amazon RDS for SQL Server** (`bank-db`, `us-east-1`): 18/18 pass, data written to RDS, events delivered (see §6.2 and §9.6).
+**Status:** builds with 0 warnings / 0 errors under the SonarQube C# rules and the .NET recommended analyzers; 55 unit tests pass; the extended smoke test passes 22/22 (2026-12-01, see §9.6). Earlier (2026-11-29), end-to-end tested against a local SQL Server and real AWS SNS + SQS: all 18 smoke-test checks of that time passed, and every completed withdrawal's event arrived in SQS (see §9.6). Also tested against **Amazon RDS for SQL Server** (`bank-db`, `us-east-1`): 18/18 pass, data written to RDS, events delivered (see §6.2 and §9.6).
 
 **Other docs in this folder:**
 - [`01-folder-structure-and-api.md`](01-folder-structure-and-api.md) – every folder and file, and the full API reference with examples.
@@ -77,7 +77,7 @@ Solution-level files (`.slnx`, `db/`, `tests/`) are described in [`01-folder-str
 
 | Layer | Where | What | Why there |
 |---|---|---|---|
-| **Input validation** | `WithdrawalRequest` + `[MoneyAmount]`, and `[Required, StringLength(64, MinimumLength = 8)]` on the header parameter; run automatically by `[ApiController]` | Fields present; `accountId > 0`; `amount > 0` with at most 2 decimals; `Idempotency-Key` 8–64 chars; valid JSON | Cheap, needs no data, rejects bad requests before touching the database (400 `ValidationProblemDetails`) |
+| **Input validation** | `WithdrawalRequest` + `[MoneyAmount]`, and `[Required, StringLength, RegularExpression]` on the header parameter (rules in `IdempotencyKey`); run automatically by `[ApiController]` | Fields present; `accountId > 0`; `amount > 0` with at most 2 decimals and within DECIMAL(19, 2); `Idempotency-Key` 8–64 chars from `A–Z a–z 0–9 . _ : -` (regex with a 100 ms timeout); valid JSON; `application/json` only (415); body ≤ 4 KB (413) | Cheap, needs no data, rejects bad requests before touching the database (400 `ValidationProblemDetails`) |
 | **Business validation** | `WithdrawalPolicy` (pure static function) | Account active; per-transaction limit; daily limit; sufficient funds | Needs account data and must run **inside the lock**, otherwise the answer can be stale (422 with a `reason` code) |
 
 `WithdrawalPolicy` has no database, clock or I/O, so every rule can be unit-tested with plain values. Rule order is deliberate: account status first (no point checking limits on a frozen account), funds last (the original rule).
@@ -92,6 +92,15 @@ Solution-level files (`.slnx`, `db/`, `tests/`) are described in [`01-folder-str
 - **Withdrawal lookup** (`GET /api/bank/withdrawals/{id}`) so a client that lost the response can check the outcome.
 - **Reliable events.** Transactional outbox, at-least-once delivery, `eventId` for consumer de-duplication, optional FIFO ordering per account.
 - **OpenAPI document** at `/openapi/v1.json` in Development (`AddOpenApi()`); the controller declares every response type with `[ProducesResponseType]`.
+- **Payment hardening.**
+  - The debit `UPDATE` re-checks `balance >= @amount`, so a debit that the balance doesn't cover changes no row and fails. This is a second guard next to `chk_accounts_balance_non_negative`.
+  - Once every write has succeeded, the commit runs with `CancellationToken.None`, so a client disconnect can't leave the outcome unclear.
+  - Payment responses carry `Cache-Control: no-store`.
+  - Every response carries `X-Content-Type-Options`, `X-Frame-Options`, `Content-Security-Policy` and `Referrer-Policy`. HSTS is sent outside Development, and the `Server` header is removed.
+  - Startup fails if `MaxPerTransaction` is greater than `DailyLimit`.
+- **Static analysis and unit tests.**
+  - Every build runs the SonarQube C# rules (`SonarAnalyzer.CSharp`) and the .NET `latest-recommended` analyzers, with warnings treated as errors (`Directory.Build.props`).
+  - 55 xUnit tests in `tests/BankWithdrawalAPI.Tests` cover the policy boundaries, input validation, backoff, the event contract and the SAST business day.
 
 ### Suggested next (deliberately not built)
 - **Double-entry ledger** instead of mutating a single `balance` column.
@@ -103,7 +112,9 @@ Solution-level files (`.slnx`, `db/`, `tests/`) are described in [`01-folder-str
 - **Customer notification** – another SQS subscriber to the SNS topic.
 - **Per-account/product limits** stored in the database instead of global config.
 - **Outbox dead-letter state** – mark messages past N failed attempts as dead and alert.
-- **Automated unit and integration tests** in a CI pipeline (`WithdrawalPolicy` and `OutboxBackoff` are pure functions written for this).
+- **Authentication and authorisation.** For example, JWT bearer tokens from Cognito, with the caller allowed to debit only accounts it owns. Today anyone who can reach the API can debit any account. This is the most important gap before production.
+- **Rate limiting** per client or account (ASP.NET Core `AddRateLimiter`).
+- **Integration tests** for the SQL paths (for example, Testcontainers with SQL Server) and a CI pipeline that runs the build, the analyzers and the tests on every push.
 - **A database health check** – `/health` currently reports the process only, not whether SQL Server/RDS is reachable.
 - **Swagger UI or Scalar** on top of the existing OpenAPI document.
 
@@ -238,7 +249,7 @@ Settings are in `BankWithdrawalAPI/appsettings.json`, overridden by `appsettings
 |---|---|---|
 | Kind | Micro-ORM: extension methods on `DbConnection` (`QueryAsync<T>`, `ExecuteAsync`, `ExecuteScalarAsync<T>`) | Full ORM: `DbContext`, `DbSet<T>`, LINQ queries, change tracking |
 | Who writes the SQL | You | EF generates it from LINQ |
-| Mapping | Result columns → object properties (here `MatchNamesWithUnderscores` maps `balance_after` → `BalanceAfter`) | Entity model with keys, relationships, navigation properties |
+| Mapping | Result columns → object properties (here SQL aliases map `balance_after` → `BalanceAfter`) | Entity model with keys, relationships, navigation properties |
 | Schema | Your own scripts (`db/V1__withdrawal_schema.sql`) | Migrations, or `EnsureCreated()` as in the Demo's `CustomerDbContext` |
 | Transactions | Explicit `DbTransaction` passed to each call | `SaveChanges()` is transactional; explicit `BeginTransaction()` for more |
 | Overhead | Very low – close to raw ADO.NET | Higher (change tracker, query translation), much improved in recent versions |
@@ -316,7 +327,7 @@ So the locking SQL is still hand-written; EF adds a model, a change tracker and 
 | Cost | How it's handled here |
 |---|---|
 | More SQL to write and maintain | Only ~10 statements, each in a small repository method with a comment explaining it |
-| No compile-time checking of SQL | The smoke test (18 checks) exercises every statement against a real database (local SQL Server and RDS) |
+| No compile-time checking of SQL | The smoke test (22 checks) exercises every statement against a real database (local SQL Server and RDS) |
 | Manual mapping for some types | Small private row records (e.g. `AccountRow`) convert DB strings to enums |
 | No migrations tooling | Versioned scripts in `db/` (Flyway-style names `V1__…`) |
 | Tied to SQL Server syntax (`UPDLOCK`, `READPAST`, `OUTPUT`) | Accepted: moving to PostgreSQL means rewriting ~10 statements (`FOR UPDATE SKIP LOCKED`, `RETURNING`), not the design |
@@ -335,13 +346,16 @@ So the locking SQL is still hand-written; EF adds a model, a change tracker and 
 - **`DomainExceptionHandler`** (`IExceptionHandler`) maps `AccountNotFoundException` → 404 and `IdempotencyConflictException` → 409 for controllers and middleware alike.
 - **`AddOpenApi()` / `MapOpenApi()`** (`Microsoft.AspNetCore.OpenApi`) – built-in OpenAPI document; mapped in Development only.
 - **`<RootNamespace>Bank.Withdrawals</RootNamespace>`** keeps the original namespaces while the project/assembly is called `BankWithdrawalAPI`, so files can be compared one-to-one with `solution-dotnet`.
-- **Dapper:** `Dapper.DefaultTypeMap.MatchNamesWithUnderscores = true` maps `snake_case` columns to PascalCase properties.
+- **Dapper:** every `SELECT` aliases its `snake_case` columns to PascalCase (`balance_after AS BalanceAfter`), in the same order as the row record's constructor, so Dapper maps by constructor. No global `MatchNamesWithUnderscores` setting is needed.
+- **Logging:** `Events/Log.cs` uses `[LoggerMessage]` source generation. There's no per-call parsing or boxing, and each message has a stable `EventId` (1000–1103) that alerts can match on. Balances and request bodies are never logged.
+- **Repository interfaces** (`IAccountRepository`, `IWithdrawalRepository`, `IOutboxRepository`) are registered in DI, so `WithdrawalService` and `OutboxRelay` can be tested with fakes.
 - **`Microsoft.Data.SqlClient`** (not the legacy `System.Data.SqlClient`) is the supported SQL Server driver, and the one that supports RDS TLS settings (`Encrypt`, `TrustServerCertificate`). Connections are pooled per connection string.
 - A duplicate idempotency key surfaces as `SqlException` 2627 (unique constraint) or 2601 (unique index).
 - SQL Server lock hints: `UPDLOCK` holds an update lock to the end of the transaction; `READPAST` skips rows locked by others; `ROWLOCK` asks for row-level locks.
 - `TimeProvider` replaces `DateTime.UtcNow`, so tests can control the clock.
 - `AddAWSService<IAmazonSimpleNotificationService>()` registers one shared client; AWS SDK v4 collection properties such as `MessageAttributes` default to `null`, so they are initialised explicitly.
 - `TreatWarningsAsErrors` also turns NuGet vulnerability warnings (NU1901/NU1902) into build errors – deliberate for banking code.
+- **`SonarAnalyzer.CSharp`** is referenced in `Directory.Build.props` for every project. SonarQube, SonarQube for IDE and the build therefore report the same C# issues, and any issue fails the build.
 
 ## 8. Assumptions
 
@@ -393,6 +407,12 @@ The log must say `Now listening on: http://localhost:5080` **and** `Hosting envi
 
 Quick requests: `BankWithdrawalAPI/BankWithdrawalAPI.http`.
 
+Unit tests (no database or AWS needed):
+
+```bash
+dotnet test BankMicroServiceSolution.slnx
+```
+
 Full smoke test (Git Bash; **`seed.sql` deletes all data – local test databases only**):
 
 ```bash
@@ -409,6 +429,9 @@ bash tests/smoke-test.sh http://localhost:5080
 | 7a–c | Two 50 000 withdrawals, then 0.01 more the same day | 201, 201, 422 `ExceedsDailyLimit` |
 | 8 | Unknown account | 404 |
 | 9–13b | Negative amount, 3 decimals, missing amount, missing header, short key, malformed JSON | 400 |
+| 13c–d | Unsafe characters in the key; amount above DECIMAL(19, 2) | 400 |
+| 13e | `Content-Type: text/plain` | 415 |
+| 13f | Payment response headers | `Cache-Control` contains `no-store` |
 | 14–15 | `GET /api/bank/withdrawals/{id}` existing / unknown | 200 / 404 |
 
 Test accounts after seeding: 1 (10 000, ACTIVE), 2 (100, ACTIVE), 3 (5 000, FROZEN), 4 (500 000, ACTIVE).
@@ -434,6 +457,9 @@ SELECT id, attempts, published_at, last_error FROM outbox ORDER BY id;
 | Events when started without the launch profile (Production) | Withdrawals still succeed; events stay in `outbox` with *"The security token included in the request is invalid"* (region `af-south-1` + `[default]` credentials). Sent once the API runs in Development |
 | `tests/smoke-test.sh` – API against **Amazon RDS** (`bank-db`, connection string from user secrets) | **18 / 18 passed**. RDS balances afterwards: account 1 = 9 899.50, account 4 = 400 000.00; 7 rows in `withdrawals`; 3 outbox events published on the first attempt and received in SQS. The local database was not touched (its last write predates the RDS run) |
 | RDS setup | `Bank` database, `accounts` table, `V1__withdrawal_schema.sql` and seed applied with `sqlcmd` over TLS; SQL Server 2019 (15.0.4500.2) |
+| **2026-12-01**, after the SonarQube and payment-hardening changes: `dotnet build` | 0 warnings, 0 errors with `SonarAnalyzer.CSharp` and `AnalysisLevel=latest-recommended` |
+| **2026-12-01**: `dotnet test` | **55 / 55 passed** |
+| **2026-12-01**: `tests/smoke-test.sh` against local SQL Server (Production mode) | **22 / 22 passed**. Account 1 = 9 899.50; 7 rows in `withdrawals` (3 `COMPLETED`, 4 `REJECTED`); 3 outbox events. The events stayed unsent on purpose: the placeholder topic ARN was used, and the relay backed off 1 s → 2 s → 5 s → 9 s |
 | Pitfalls found while testing | Smoke test run through WSL `bash` → every check `000` (use Git Bash); IAM user had no RDS/EC2 permissions (added); see `02-…` §8 |
 
 ## 10. Change log (compared with `solution-dotnet`)
@@ -450,3 +476,8 @@ SELECT id, attempts, published_at, last_error FROM outbox ORDER BY id;
 | **Docker removed** (added first, to match the Demo) | Deleted `docker-compose.dcproj`, `docker-compose.yml`, `docker-compose.override.yml`, solution-level `launchSettings.json`, `.dockerignore`, `BankWithdrawalAPI/Dockerfile`; removed the Docker properties and `Microsoft.VisualStudio.Azure.Containers.Tools.Targets` from the csproj, the docker-compose entry from the `.slnx` and the "Container (Dockerfile)" launch profile | In the container the API could not reach the local SQL Server (Windows authentication only, TCP/IP disabled), and Visual Studio started docker-compose on F5 by default |
 | Amazon RDS test instance | AWS only (no code change): `bank-db`, security group `bank-db-sg`; connection string in user secrets | Run the service against managed SQL Server instead of the local one |
 | Documentation | `BankMicroServiceSolutionDocs/README.md`, `01-folder-structure-and-api.md`, `02-setup-configuration-and-deployment.md` | This folder |
+| SonarQube rules enforced in the build | `Directory.Build.props` (new), csproj | Same C# rules as SonarQube; any issue fails the build |
+| Analyzer fixes | `DomainExceptionHandler.cs`, `Contracts.cs` (parameter names), `Program.cs` (`await RunAsync`), `Events/Log.cs` (new, `[LoggerMessage]`), repositories (interfaces; constructor-mapped row records) | Fix all 25 issues the analyzers reported |
+| Payment hardening | `Contracts.cs`, `BankController.cs`, `AccountRepository.cs`, `WithdrawalService.cs`, `Program.cs` | Amount ceiling, key character set, 4 KB / JSON-only body, `no-store`, guarded debit, non-cancellable commit, security headers, limits sanity check (§4) |
+| Unit tests | `tests/BankWithdrawalAPI.Tests` (new), `.slnx` | 55 tests for the pure business logic |
+| Smoke test extended | `tests/smoke-test.sh` | 18 → 22 checks |

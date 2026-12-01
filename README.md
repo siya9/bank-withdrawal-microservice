@@ -21,9 +21,16 @@ sqlcmd -S localhost -E -C -I -i db/local/seed.sql
 # 2. Run the API (http://localhost:5080)
 dotnet run --project BankWithdrawalAPI
 
-# 3. Smoke test (Git Bash)
+# 3. Unit tests
+dotnet test
+
+# 4. Smoke test against the running API (Git Bash)
 bash tests/smoke-test.sh http://localhost:5080
 ```
+
+## Code quality
+
+Every build runs the SonarQube C# rules (`SonarAnalyzer.CSharp`) and the .NET `latest-recommended` analyzers, with warnings treated as errors (see `Directory.Build.props`). A rule violation fails the build, so the code stays clean for SonarQube and SonarQube for IDE.
 
 See the setup guide for AWS (SNS/SQS) and Amazon RDS configuration.
 
@@ -42,6 +49,6 @@ See the setup guide for AWS (SNS/SQS) and Amazon RDS configuration.
 ```
 BankWithdrawalAPI/   Web API: Controllers, Domain, Persistence, Events (outbox + SNS), Options
 db/                  SQL schema (V1) and local seed scripts
-tests/               smoke-test.sh (end-to-end checks)
+tests/               Unit tests (BankWithdrawalAPI.Tests) and smoke-test.sh (end-to-end checks)
 docs/                Documentation and design/architecture PDFs
 ```

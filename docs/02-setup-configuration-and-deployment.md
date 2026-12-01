@@ -97,6 +97,14 @@ Only run **one** copy of the API. A second copy fails with *"address already in 
 
 ### 3.3 Test
 
+Unit tests need no database or AWS. Run them from the solution folder, or from **Test Explorer** in Visual Studio:
+
+```bash
+dotnet test BankMicroServiceSolution.slnx
+```
+
+`dotnet build` also runs the SonarQube C# rules and the .NET analyzers, and any issue fails the build (`Directory.Build.props`). If the build fails with an `Sxxxx` or `CAxxxx` error, fix the code rather than suppressing the rule.
+
 `BankWithdrawalAPI/BankWithdrawalAPI.http` has ready-made requests. For the full suite, reset the data then run the smoke test with **Git Bash**:
 
 ```bash

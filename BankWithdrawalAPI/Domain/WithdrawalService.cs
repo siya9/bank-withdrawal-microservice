@@ -1,8 +1,8 @@
 using Bank.Withdrawals.Events;
 using Bank.Withdrawals.Options;
 using Bank.Withdrawals.Persistence;
-using Microsoft.Extensions.Options;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Options;
 
 namespace Bank.Withdrawals.Domain;
 
@@ -16,15 +16,17 @@ namespace Bank.Withdrawals.Domain;
 /// </summary>
 public sealed class WithdrawalService(
     SqlConnectionFactory connections,
-    AccountRepository accounts,
-    WithdrawalRepository withdrawals,
-    OutboxRepository outbox,
+    IAccountRepository accounts,
+    IWithdrawalRepository withdrawals,
+    IOutboxRepository outbox,
     IOptions<WithdrawalLimitsOptions> limitsOptions,
     TimeProvider time,
     WithdrawalMetrics metrics,
     ILogger<WithdrawalService> logger)
 {
-    private readonly WithdrawalLimitsOptions _limits = limitsOptions.Value;
+    private const string IdempotencyKeyConstraint = "uq_withdrawals_idempotency_key";
+
+    private readonly WithdrawalLimits _limits = new(limitsOptions.Value.MaxPerTransaction, limitsOptions.Value.DailyLimit);
     private readonly TimeZoneInfo _businessZone = TimeZoneInfo.FindSystemTimeZoneById(limitsOptions.Value.BusinessTimeZone);
 
     public async Task<WithdrawalResult> WithdrawAsync(WithdrawCommand cmd, CancellationToken ct)
@@ -39,8 +41,7 @@ public sealed class WithdrawalService(
         {
             return await WithdrawInTransactionAsync(cmd, ct);
         }
-        catch (SqlException ex) when (ex.Number is 2627 or 2601   // unique constraint / unique index violation
-                                      && ex.Message.Contains("uq_withdrawals_idempotency_key", StringComparison.Ordinal))
+        catch (SqlException ex) when (IsIdempotencyKeyViolation(ex))
         {
             // Two requests with the same key raced. The other one committed first and ours
             // rolled back (including its debit), so return the winner's result.
@@ -49,6 +50,10 @@ public sealed class WithdrawalService(
             return Replay(existing, cmd);
         }
     }
+
+    private static bool IsIdempotencyKeyViolation(SqlException ex) =>
+        ex.Number is 2627 or 2601   // unique constraint / unique index violation
+        && ex.Message.Contains(IdempotencyKeyConstraint, StringComparison.Ordinal);
 
     private async Task<WithdrawalResult> WithdrawInTransactionAsync(WithdrawCommand cmd, CancellationToken ct)
     {
@@ -64,9 +69,8 @@ public sealed class WithdrawalService(
 
         var now = time.GetUtcNow();
         var withdrawnToday = await withdrawals.SumCompletedSinceAsync(cmd.AccountId, StartOfBusinessDay(now), tx, ct);
-        var limits = new WithdrawalLimits(_limits.MaxPerTransaction, _limits.DailyLimit);
 
-        var rejection = WithdrawalPolicy.Evaluate(account, cmd.Amount, withdrawnToday, limits);
+        var rejection = WithdrawalPolicy.Evaluate(account, cmd.Amount, withdrawnToday, _limits);
 
         Withdrawal withdrawal;
         if (rejection is null)
@@ -85,10 +89,12 @@ public sealed class WithdrawalService(
             await withdrawals.InsertAsync(withdrawal, tx, ct);
         }
 
-        await tx.CommitAsync(ct);
+        // Once every write has succeeded, the commit is not cancellable: a client disconnecting
+        // at this point must not leave the outcome ambiguous. The client recovers the result by
+        // retrying with the same Idempotency-Key or calling GET /withdrawals/{id}.
+        await tx.CommitAsync(CancellationToken.None);
 
-        logger.LogInformation("Withdrawal {WithdrawalId} {Status} {RejectionReason}",
-            withdrawal.Id, withdrawal.Status, withdrawal.RejectionReason);
+        logger.WithdrawalProcessed(withdrawal.Id, withdrawal.Status, withdrawal.RejectionReason);
         metrics.WithdrawalProcessed(rejection?.ToString() ?? nameof(WithdrawalStatus.Completed));
 
         return new WithdrawalResult(withdrawal, IsReplay: false);
@@ -99,15 +105,22 @@ public sealed class WithdrawalService(
         if (!existing.Matches(cmd))
             throw new IdempotencyConflictException(cmd.IdempotencyKey);
 
-        logger.LogInformation("Idempotent replay of withdrawal {WithdrawalId}", existing.Id);
+        logger.WithdrawalReplayed(existing.Id);
         metrics.Replayed();
         return new WithdrawalResult(existing, IsReplay: true);
     }
 
     /// <summary>Midnight in the bank's time zone (SAST), expressed in UTC.</summary>
-    private DateTimeOffset StartOfBusinessDay(DateTimeOffset nowUtc)
+    private DateTimeOffset StartOfBusinessDay(DateTimeOffset nowUtc) => BusinessDay.Start(nowUtc, _businessZone);
+}
+
+/// <summary>Business-day arithmetic. Pure, so it can be tested with any time zone.</summary>
+public static class BusinessDay
+{
+    /// <summary>Start (local midnight) of the business day containing <paramref name="instant"/>, in UTC.</summary>
+    public static DateTimeOffset Start(DateTimeOffset instant, TimeZoneInfo zone)
     {
-        var local = TimeZoneInfo.ConvertTime(nowUtc, _businessZone);
+        var local = TimeZoneInfo.ConvertTime(instant, zone);
         return new DateTimeOffset(local.Date, local.Offset).ToUniversalTime();
     }
 }

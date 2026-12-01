@@ -10,6 +10,9 @@ using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Never advertise the server software in responses.
+builder.WebHost.ConfigureKestrel(kestrel => kestrel.AddServerHeader = false);
+
 // --- API plumbing -----------------------------------------------------------
 builder.Services.AddControllers();     // Web API controllers (Controllers/); [ApiController] validates input
 builder.Services.AddOpenApi();
@@ -18,14 +21,15 @@ builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 
 // --- Configuration (validated at startup, so a bad config fails fast) --------
 builder.Services.AddOptions<WithdrawalLimitsOptions>().BindConfiguration(WithdrawalLimitsOptions.Section)
-    .ValidateDataAnnotations().ValidateOnStart();
+    .ValidateDataAnnotations()
+    .Validate(o => o.MaxPerTransaction <= o.DailyLimit, "MaxPerTransaction cannot exceed DailyLimit.")
+    .ValidateOnStart();
 builder.Services.AddOptions<EventPublishingOptions>().BindConfiguration(EventPublishingOptions.Section)
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<OutboxOptions>().BindConfiguration(OutboxOptions.Section)
     .ValidateDataAnnotations().ValidateOnStart();
 
 // --- Infrastructure ---------------------------------------------------------
-Dapper.DefaultTypeMap.MatchNamesWithUnderscores = true;   // snake_case columns -> PascalCase
 builder.Services.AddSingleton(new SqlConnectionFactory(
     builder.Configuration.GetConnectionString("Bank")
     ?? throw new InvalidOperationException("Connection string 'Bank' is missing.")));
@@ -34,9 +38,9 @@ builder.Services.AddAWSService<IAmazonSimpleNotificationService>();             
 builder.Services.AddSingleton(TimeProvider.System);                             // swappable clock for tests
 
 // --- Application ------------------------------------------------------------
-builder.Services.AddSingleton<AccountRepository>();
-builder.Services.AddSingleton<WithdrawalRepository>();
-builder.Services.AddSingleton<OutboxRepository>();
+builder.Services.AddSingleton<IAccountRepository, AccountRepository>();
+builder.Services.AddSingleton<IWithdrawalRepository, WithdrawalRepository>();
+builder.Services.AddSingleton<IOutboxRepository, OutboxRepository>();
 builder.Services.AddSingleton<WithdrawalMetrics>();
 builder.Services.AddScoped<WithdrawalService>();
 builder.Services.AddSingleton<IEventPublisher, SnsEventPublisher>();
@@ -53,6 +57,22 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();                     // browsers must only ever reach the API over HTTPS
+}
+
+// Baseline security headers for an API that only returns JSON.
+app.Use(async (context, next) =>
+{
+    var headers = context.Response.Headers;
+    headers.XContentTypeOptions = "nosniff";
+    headers.XFrameOptions = "DENY";
+    headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'";
+    headers["Referrer-Policy"] = "no-referrer";
+    await next(context);
+});
+
 app.MapHealthChecks("/health");
 if (app.Environment.IsDevelopment())
 {
@@ -60,4 +80,4 @@ if (app.Environment.IsDevelopment())
 }
 app.MapControllers();
 
-app.Run();
+await app.RunAsync();
