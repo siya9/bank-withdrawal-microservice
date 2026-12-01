@@ -1,0 +1,18 @@
+@BankWithdrawalAPI_HostAddress = http://localhost:5080
+
+POST {{BankWithdrawalAPI_HostAddress}}/api/bank/withdraw
+Content-Type: application/json
+Idempotency-Key: demo-key-0001
+
+{ "accountId": 1, "amount": 100.00 }
+
+###
+
+GET {{BankWithdrawalAPI_HostAddress}}/api/bank/withdrawals/5F7A351B-A749-4564-A8AB-6C098E41E99B
+Accept: application/json
+
+###
+
+GET {{BankWithdrawalAPI_HostAddress}}/health
+
+###

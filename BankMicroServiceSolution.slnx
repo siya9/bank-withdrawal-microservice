@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/Microservices/">
+    <Project Path="BankWithdrawalAPI/BankWithdrawalAPI.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,28 @@
+# Build output
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+*.nupkg
+TestResults/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.rsuser
+
+# Secrets / local config
+appsettings.*.local.json
+*.env
+.env*
+secrets.json
+
+# Documentation (kept local only)
+docs/
+
+# OS
+Thumbs.db
+.DS_Store
